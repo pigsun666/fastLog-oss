@@ -910,12 +910,12 @@ function authorize(q) {
       ...(request.managedRoot ? [['演练备用目录', request.managedRoot]] : []),
     ]) + note('这会保存允许查看的范围，包括子目录。试跑和接管仍关闭。'),
     '允许查看并识别',
-    async () => {
+    () => pending(q, async () => {
       await api('/api/onboarding', request);
       close();
       await refresh();
-      if (live(q)) await pending(q, () => locate(q));
-    }
+      if (live(q)) await locate(q);
+    })
   );
   return true;
 }

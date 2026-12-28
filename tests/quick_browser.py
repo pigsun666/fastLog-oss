@@ -272,13 +272,22 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     found = page.locator(
         '.qChoice:visible, [data-key="quick.health"]:visible, [data-key="quick.port"]:visible'
     ).first
-    expect(accept.or_(found).first).to_be_visible()
-    if accept.is_visible():
+    # Permission confirmation starts the lookup. A second click would review
+    # the draft immediately if the first response arrived between clicks.
+    expect(accept).to_be_visible()
+    with page.expect_response(
+        lambda res: (
+            res.url == origin + "/api/adopt"
+            and res.request.method == "POST"
+            and res.request.post_data_json["action"] == "locate"
+        )
+    ) as lookup:
         accept.click()
-        expect(page.locator("#modal")).not_to_be_visible()
-        if not found.is_visible() and button(page, "qCheck").is_visible():
-            click("qCheck")
+    assert lookup.value.ok, lookup.value.status
+    expect(page.locator("#modal")).not_to_be_visible()
     expect(found).to_be_visible()
+    expect(button(page, "qCheck")).to_contain_text("核对草稿")
+    expect(button(page, "qSave")).to_have_count(0)
     dimensions()
     after = state()
     assert before["apps"] == after["apps"]
