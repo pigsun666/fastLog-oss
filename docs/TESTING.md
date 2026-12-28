@@ -59,4 +59,4 @@ python -m playwright install chromium
 python tests/browser_flow.py
 ```
 
-`tests/service_smoke.py` 和 `tests/container_smoke.py` 只用于一次性的 GitHub 托管运行器。服务演练用临时 systemd 单元或 Windows SCM 测试服务与模拟 JAR，验证启停、替换及恢复。业务 JVM、特定 WinSW 包装器和真实网络下的 SSH 权限需要在目标环境单独确认。
+`tests/*_smoke.py` 只用于一次性的 GitHub 托管运行器。服务演练用临时 systemd 单元或 Windows SCM 测试服务与模拟 JAR，验证启停、替换及恢复。另用独立 SSH 服务验证 SFTP 与脚本交接，并在临时 Windows 环境下载并核对 WinSW 2.12.0 的 NET4 包装器，检查控制台启动与健康接口。业务 JVM、正式网络、目标机账户和服务权限需要在目标环境单独确认。
