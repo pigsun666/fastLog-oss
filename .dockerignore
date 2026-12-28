@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!fastlog/
+fastlog/**
+!fastlog/**/*.py
+!static/
+static/**
+!static/**/*.js
+!static/**/*.css
+!static/**/*.html
+!static/**/*.svg
+**/__pycache__/
+**/*.py[cod]
+**/.DS_Store

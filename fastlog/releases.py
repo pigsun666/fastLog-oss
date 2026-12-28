@@ -1,0 +1,460 @@
+"""A single writer, expiring session-bound plans and a durable task ledger."""
+
+from __future__ import annotations
+
+import os
+import re
+import threading
+import time
+from copy import deepcopy
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from . import engine, monitor
+from .packages import Packages, fingerprint, supplementary
+from .retention import cleanup
+from .schema import local, lookup
+from .storage import now, read_json, uid, write_json
+
+
+def safe(message):
+    value = str(message)[:4800]
+    for key, s in os.environ.items():
+        if (
+            key.startswith(
+                (
+                    "FASTLOG_OSS_SSH_",
+                    "FASTLOG_OSS_ADMIN_TOKEN",
+                    "FASTLOG_OSS_VIEWER_TOKEN",
+                )
+            )
+            and s
+        ):
+            value = value.replace(s, "***")
+    return re.sub(
+        r"(?i)(password|passwd|token|secret|authorization|api[_-]?key|cookie|pwd)\s*[=:].*",
+        r"\1=***",
+        value,
+    )
+
+
+def needs(t):
+    return t.get("recovery") == "manual" and not t.get("resolved")
+
+
+def address(h):
+    return f"{h['transport']}:{h['ip'].lower()}:{h['port']}"
+
+
+def matches(t, a, h):
+    return t["address"] == address(h) and (
+        t["target"] == engine.target(a)
+        or (a.get("unit") and a["unit"].casefold() == t["unit"].casefold())
+    )
+
+
+def confirmation(a, p):
+    if a["env"] == "生产" and p.get("confirm") != a["id"]:
+        raise ValueError("请输入生产应用 ID 确认")
+
+
+def read_check(a, h):
+    result = engine.check(a, h)
+    if a["mode"] in ("win", "systemd") and result["state"] != "running":
+        raise ValueError("服务当前未运行，禁止直接发布")
+    return result
+
+
+class Releases:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.lock = cfg.lock
+        self.store = cfg.store
+        self.packages = Packages(self.store)
+        self.tasks = {}
+        self.plans = {}
+        self.thread = None
+        cfg.guard = self.guard
+        cfg.cleanup = lambda apply, settings: cleanup(self, apply, settings)
+
+    def recover(self):
+        for file in sorted(self.store.tasks.glob("*.json")):
+            t = read_json(file)
+            if file.stem != t["id"] or file.is_symlink():
+                raise ValueError("任务记录与文件名不一致")
+            if t["status"] == "running":
+                t.update(
+                    status="interrupted",
+                    recovery="manual",
+                    detail="执行进程中断，请核实现场，系统不会自动重试",
+                    end=now(),
+                )
+                t["steps"].append(dict(at=now(), message=t["detail"]))
+                write_json(file, t)
+            self.tasks[t["id"]] = t
+
+    def guard(self, new):
+        for t in self.tasks.values():
+            if needs(t):
+                for k, ident in (("apps", t["app"]), ("hosts", t["hostId"])):
+                    before = next(
+                        (x for x in self.cfg.doc[k] if x["id"] == ident), None
+                    )
+                    after = next((x for x in new[k] if x["id"] == ident), None)
+                    if before != after:
+                        raise ValueError(
+                            t["name"] + " 有待核实任务，核实后才能改动此目标"
+                        )
+
+    def summary(self, a, h):
+        version = ""
+        for t in reversed(self.tasks.values()):
+            same = matches(t, a, h)
+            if needs(t) and (same or t["app"] == a["id"]):
+                return version or self.last(a, h), True
+            if not version and same and self.success(t, a):
+                version = t["version"]
+        return version, False
+
+    @staticmethod
+    def success(t, a):
+        return (
+            t["app"] == a["id"]
+            and t["status"] == "success"
+            and t["action"] in ("publish", "restore")
+            and t["target"] == engine.target(a)
+        )
+
+    def last(self, a, h):
+        return next(
+            (
+                t["version"]
+                for t in reversed(self.tasks.values())
+                if self.success(t, a) and matches(t, a, h)
+            ),
+            "",
+        )
+
+    def load(self, key, control=False):
+        cfg = self.cfg.current()
+        a = lookup(cfg["apps"], key)
+        h = lookup(cfg["hosts"], a["host"])
+        if control:
+            allowed = (
+                cfg["manual"]
+                and a["control"]
+                and a["mode"] in ("win", "shell", "systemd")
+            )
+        else:
+            allowed = cfg["feature"] and a["publish"] and a["mode"] != "none"
+        if not allowed or h["os"] == "Docker":
+            raise HTTPException(403, "系统或应用未授权此操作")
+        if self.summary(a, h)[1]:
+            raise HTTPException(409, "目标尚有待核实的发布记录")
+        return a, h
+
+    def limit(self):
+        return self.cfg.doc["settings"]["max_mb"] * 1048576
+
+    def upload(self, key, file, actor):
+        with self.lock:
+            self.cfg.ensure(self.cfg.rev())
+            a, _ = self.load(key)
+            return self.packages.upload(a, file, self.limit(), actor)
+
+    def restore_path(self, t, a, h):
+        if not (
+            t
+            and self.success(t, a)
+            and matches(t, a, h)
+            and h["os"] == "Windows"
+            and h["transport"] == "local"
+            and t.get("backupSha")
+            and t["backup"] == t["target"] + ".backup-" + t["id"]
+        ):
+            return None
+        path = Path(t["backup"])
+        if path.is_symlink() or not path.exists() or path.resolve() != path:
+            return None
+        return path
+
+    def view(self, t):
+        copy = deepcopy(t)
+        copy["canRestore"] = False
+        if t.get("backupSha"):
+            try:
+                a = lookup(self.cfg.doc["apps"], t["app"])
+                copy["canRestore"] = bool(self.restore_path(t, a, local()))
+            except ValueError:
+                pass
+        return copy
+
+    def history(self, key=None):
+        with self.lock:
+            if key is not None:
+                if key not in self.tasks:
+                    raise HTTPException(404, "任务不存在")
+                return self.view(self.tasks[key])
+            return {"tasks": [self.view(t) for t in reversed(self.tasks.values())]}
+
+    def prune(self):
+        self.plans = {k: p for k, p in self.plans.items() if p["expires"] > time.time()}
+
+    def preview(self, p, actor):
+        with self.lock:
+            rev = self.cfg.rev()
+            self.cfg.ensure(rev)
+            a, h = self.load(p.get("app"))
+            restore = p.get("backup")
+            if restore:
+                previous = self.tasks.get(restore)
+                path = self.restore_path(previous, a, h)
+                if not path:
+                    raise ValueError("此目标没有可用的历史备份")
+                version = previous["priorVersion"] or "备份 " + restore[-8:]
+                pkg = dict(
+                    name=path.name, sha=previous["backupSha"], version=version, id=""
+                )
+            else:
+                pkg, path = self.packages.select(a, p.get("package"), self.limit())
+            self.prune()
+        checks = read_check(a, h)
+        warnings = checks["warnings"]
+        detail = checks["checks"]
+        changes = None
+        missing = [] if restore else checks["missing"]
+        files = supplementary(p.get("files", {}), missing)
+        missing = [name for name in missing if name not in files]
+        entry = p.get("entry", "")
+        if restore:
+            if fingerprint(path) != pkg["sha"]:
+                raise ValueError("备份内容已变化，不能恢复")
+            warnings.append("将使用完整历史备份，保留项随备份一起恢复")
+        elif a["mode"] == "site":
+            if not entry and len(pkg["entries"]) == 1:
+                entry = pkg["entries"][0]
+            if entry not in pkg["entries"]:
+                raise ValueError("请先选择站点入口")
+            changes = engine.site_changes(a, h, path, entry)
+        if a["probe"] != "http":
+            warnings.append("未配置 HTTP 检查，发布不验证应用级健康")
+        detail.append("SHA-256 已核对 · " + pkg["sha"])
+        ident = uid()
+        expires = int(time.time()) + 600
+        with self.lock:
+            self.cfg.ensure(rev)
+            if not missing:
+                if len(self.plans) >= 64:
+                    raise HTTPException(429, "已有过多待确认计划，请稍后再试")
+                self.plans[ident] = dict(
+                    app=a["id"],
+                    rev=rev,
+                    session=actor["session"],
+                    expires=expires,
+                    path=path,
+                    pkg=pkg,
+                    entry=entry,
+                    files=files,
+                    backup=restore,
+                    signature=checks["fingerprint"],
+                    task="",
+                )
+        return dict(
+            id=ident if not missing else "",
+            expires=expires,
+            target=engine.target(a),
+            version=pkg["version"],
+            checks=detail,
+            warnings=warnings,
+            first=checks["first_actual"],
+            changes=changes,
+            missing=missing,
+        )
+
+    def execute(self, p, actor):
+        with self.lock:
+            self.prune()
+            plan = self.plans.get(p.get("plan"))
+            if not plan or plan["session"] != actor["session"]:
+                raise HTTPException(409, "预览已失效，请重新预检")
+            if plan["task"]:
+                return self.history(plan["task"])
+            self.cfg.ensure(plan["rev"])
+            a, h = self.load(plan["app"])
+            confirmation(a, p)
+            if a["mode"] == "shell" and p.get("ack") is not True:
+                raise ValueError("须确认由脚本负责恢复")
+            if (
+                fingerprint(plan["path"]) != plan["pkg"]["sha"]
+                or read_check(a, h)["fingerprint"] != plan["signature"]
+            ):
+                raise HTTPException(409, "制品或目标已变化，请重新生成预览")
+            self.cfg.ensure(plan["rev"])
+            if plan["expires"] <= time.time():
+                raise HTTPException(409, "预览已过期")
+            return self.start(
+                a, h, actor, "restore" if plan["backup"] else "publish", plan
+            )
+
+    def control(self, p, actor):
+        with self.lock:
+            self.cfg.ensure(self.cfg.rev())
+            a, h = self.load(p.get("app"), True)
+            confirmation(a, p)
+            action = p.get("action")
+            if (
+                action not in ("start", "stop", "restart")
+                or a["mode"] == "shell"
+                and not (a["scripts"] and a.get(action + "Script"))
+            ):
+                raise ValueError("未配置该服务操作")
+            return self.start(a, h, actor, action, {})
+
+    def persist(self, t):
+        write_json(self.store.tasks / (t["id"] + ".json"), t)
+        self.tasks[t["id"]] = deepcopy(t)
+
+    def start(self, a, h, actor, action, plan):
+        key = uid()
+        pkg = plan.get("pkg", {})
+        t = dict(
+            id=key,
+            app=a["id"],
+            name=a["name"],
+            env=a["env"],
+            host=h["name"],
+            hostId=h["id"],
+            address=address(h),
+            unit=a["unit"],
+            target=engine.target(a),
+            action=action,
+            pkg=pkg.get("name", ""),
+            package=pkg.get("id", ""),
+            sha=pkg.get("sha", ""),
+            stamp=now(),
+            version=pkg.get("version", ""),
+            priorVersion=self.last(a, h),
+            status="running",
+            detail="已确认，等待执行",
+            backup="",
+            recovery="",
+            resolved="",
+            steps=[],
+            actor=actor,
+            rev=self.cfg.rev(),
+            mode=a["mode"],
+            sourceTask=plan.get("backup") or "",
+            entry=plan.get("entry", ""),
+        )
+        self.persist(t)
+        self.cfg.busy = key
+        if plan:
+            plan["task"] = key
+        self.thread = threading.Thread(
+            target=self.run, args=(a, h, t, plan), name="release-" + key, daemon=False
+        )
+        self.thread.start()
+        return self.view(self.tasks[key])
+
+    def run(self, a, h, t, plan):
+        def note(message):
+            with self.lock:
+                t["detail"] = safe(message)
+                t["steps"].append(dict(at=now(), message=t["detail"]))
+                self.persist(t)
+
+        def verify():
+            evidence = monitor.verify(a, h)
+            version = monitor.version(a, h)
+            note(evidence + " · 运行版本 " + (version or "未知"))
+            t.update(health=evidence, observedVersion=version)
+
+        touched = False
+        try:
+            note("开始复核配置与目标")
+            if self.cfg.pending():
+                raise ValueError("配置文件已变化")
+            if plan:
+                work = self.store.work / t["id"]
+                work.mkdir(mode=0o700)
+                if (
+                    fingerprint(plan["path"]) != t["sha"]
+                    or read_check(a, h)["fingerprint"] != plan["signature"]
+                ):
+                    raise ValueError("目标状态或制品已变化")
+                note("制品摘要及目标状态一致")
+                touched = True
+                if plan["backup"]:
+                    backup = engine.restore(
+                        a, h, plan["path"], work, t["id"], note, verify
+                    )
+                else:
+                    backup = engine.deploy(
+                        a,
+                        h,
+                        plan["path"],
+                        work,
+                        t["id"],
+                        plan["entry"],
+                        plan["files"],
+                        note,
+                        verify,
+                    )
+                t["backup"] = backup
+                if backup and h["os"] == "Windows":
+                    t["backupSha"] = fingerprint(Path(backup))
+                if not plan["backup"]:
+                    self.packages.promote(plan["pkg"])
+                detail = (
+                    ("已恢复历史备份" if plan["backup"] else "发布完成")
+                    + " · "
+                    + t.get("health", "应用健康未验证")
+                )
+            else:
+                note("执行已登记的服务操作")
+                touched = True
+                state = engine.control(a, h, t["action"])
+                detail = "服务操作结束 · " + {
+                    "running": "运行中",
+                    "stopped": "已停止",
+                }.get(state, "未配置状态验证")
+            t.update(status="success", detail=detail)
+        except engine.DeployError as exc:
+            t.update(
+                status="failed",
+                detail=safe(exc),
+                recovery=exc.recovery,
+                backup=exc.backup,
+            )
+        except Exception as exc:
+            t.update(
+                status="failed",
+                detail=safe(exc),
+                recovery="manual" if touched else "unchanged",
+            )
+        finally:
+            t["end"] = now()
+            t["steps"].append(dict(at=now(), message=t["detail"]))
+            with self.lock:
+                self.persist(t)
+                self.cfg.busy = ""
+                plan.pop("files", None)
+                self.cfg.refresh()
+
+    def resolve(self, p, actor):
+        with self.lock:
+            if self.cfg.busy:
+                raise HTTPException(409, "任务执行中")
+            t = deepcopy(self.tasks.get(p.get("task")))
+            note = p.get("note", "")
+            if (
+                not t
+                or not needs(t)
+                or not isinstance(note, str)
+                or not 2 <= len(note.strip()) <= 1000
+            ):
+                raise ValueError("请选择待核实任务并填写核实说明")
+            t.update(resolved=safe(note.strip()), resolvedAt=now(), resolver=actor)
+            self.persist(t)
+            return {"ok": True}

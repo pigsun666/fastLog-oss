@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="referrer" content="no-referrer" />
+    <title>FastLog · 开源版</title>
+    <link rel="icon" href="/static/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/static/ui.css" />
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <div id="app">
+      <main class="workspace">
+        <div class="loader"><i></i>正在连接 FastLog…</div>
+        <noscript>请开启 JavaScript 以管理日志和应用。</noscript>
+      </main>
+    </div>
+    <dialog id="modal"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <input type="file" hidden id="file" />
+  </body>
+</html>

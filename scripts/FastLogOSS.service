@@ -1,0 +1,23 @@
+[Unit]
+Description=FastLog OSS log viewer and release console
+After=network.target
+
+[Service]
+Type=simple
+User=fastlogoss
+Group=fastlogoss
+WorkingDirectory=/opt/fastlog-oss
+StateDirectory=fastlog-oss
+StateDirectoryMode=0700
+Environment=FASTLOG_OSS_HOME=/var/lib/fastlog-oss
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/fastlog-oss/fastlog.env
+ExecStart=/opt/fastlog-oss/.venv/bin/python -m fastlog serve
+Restart=on-failure
+RestartSec=15s
+TimeoutStopSec=12min
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

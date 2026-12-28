@@ -1,0 +1,28 @@
+services:
+  fastlog:
+    build: .
+    ports:
+      - "127.0.0.1:18088:18088"
+    environment:
+      - FASTLOG_OSS_ADMIN_TOKEN
+      - FASTLOG_OSS_VIEWER_TOKEN
+    volumes:
+      # The image seeds an empty, UID 10001-owned instance subdirectory.
+      - fastlog-state:/var/lib/fastlog-oss
+      - type: bind
+        source: ${FASTLOG_OSS_LOG_DIR:-./examples/logs}
+        target: /logs
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 12m
+
+volumes:
+  fastlog-state:
