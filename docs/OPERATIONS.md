@@ -6,7 +6,9 @@
 
 | 项目 | 作用 |
 | --- | --- |
-| `config/config.yaml` | 可编辑的 YAML 配置，兼容 schema_version 1 和 2。启用新版能力前需确认升级 |
+| `config/config.yaml` | 可编辑的 YAML 配置，兼容 schema_version 1、2、3。启用新版能力前需确认升级 |
+| `config/onboarding.json`、`config/health-policy.json` | 接入授权范围与实例级连续就绪策略，均从控制台管理 |
+| `data/adoptions/` | 接入草稿、运行证据、管理关系和交还记录。与应用配置成套备份 |
 | `config/.active.yaml` | 最近确认运行的快照。请勿手工修改 |
 | `config/.draft.json`、`config/history/` | 草稿和变更历史。历史中的旧应用可恢复为草稿 |
 | `config/.admin.json` | 通过交互方式初始化的口令校验信息。停服后用 `python -m fastlog passwd` 修改 |
@@ -25,6 +27,10 @@
 - `sources` 保存主机、账号、绝对路径、匹配规则与编码。先试读再保存，允许空目录。仅显示根目录和一层子目录内的匹配文件。
 - `apps` 每项对应一个环境、一个目标。`mode` 可以是 `none`、`site`、`shell`、`systemd` 或 `win`。v2 增加 `python`、`compose` 与 `docker`，交付物和运行方式分别记录在 `delivery` 与 `runtime` 中。每个应用独立设置 `publish`、`control`、`monitor`，并按 ID 关联日志。禁用应用发布不会禁用全局日志功能。
 - 网页按当前修订提交修改。直接编辑 YAML 后，用“系统与访问 → 检查外部配置变更”查看差异再确认。自动保存按规范重写整个文件，请另存自定义注释。改监听地址或端口后须重启。
+
+## 已有项目接入
+
+从「应用 → 接入已有项目」开始。识别、试跑、准备原版本基线、确认接管和日常发布相互独立。v3 的 `adoption` 字段与接入记录一一对应，请勿手工创建或修改。受管应用更换入口前应先确认如何交还。撤销接管、保留现状解除管理及中断核实的操作见[接入与交还指南](ADOPTION.md)。
 
 ## 发布前
 

@@ -131,7 +131,7 @@ class Endpoint(ExitStack):
 
     def command(self, args, timeout=20, *, limit=CAPTURE, stdin=None):
         if not 1 <= limit <= 16 * 1024**2 or (
-            stdin is not None and (not isinstance(stdin, bytes) or len(stdin) > 4096)
+            stdin is not None and (not isinstance(stdin, bytes) or len(stdin) > 1024**2)
         ):
             raise ValueError("命令输入或输出超出限制")
         argv = [str(x) for x in args]

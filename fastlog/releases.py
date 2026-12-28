@@ -16,7 +16,7 @@ from . import delivery, engine, monitor
 from .packages import Packages, fingerprint, supplementary
 from .retention import cleanup
 from .schema import V2, local, lookup
-from .stages import Stages, binding
+from .stages import Stages, binding, same_version
 from .storage import now, read_json, uid, write_json
 
 
@@ -104,6 +104,8 @@ class Releases:
             self.tasks[t["id"]] = t
 
     def guard(self, new):
+        if hasattr(self, "adoption"):
+            self.adoption.guard(new)
         for a in self.cfg.doc["apps"]:
             if a["mode"] in V2:
                 h = lookup(self.cfg.current()["hosts"], a["host"])
@@ -194,7 +196,9 @@ class Releases:
             allowed = cfg["feature"] and a["publish"] and a["mode"] != "none"
         if not allowed or h["os"] == "Docker":
             raise HTTPException(403, "系统或应用未授权此操作")
-        if self.summary(a, h)[1]:
+        if (hasattr(self, "adoption") and self.adoption.blocked(a)) or self.summary(
+            a, h
+        )[1]:
             raise HTTPException(409, "目标尚有待核实的发布记录")
         if a["mode"] in {"compose", "docker"}:
             delivery.require_docker(cfg, h)
@@ -234,6 +238,7 @@ class Releases:
     def view(self, t):
         copy = deepcopy(t)
         copy.pop("_baseline", None)
+        copy.pop("_intended", None)
         copy.pop("_destination", None)
         copy["canRestore"] = False
         if t.get("backupSha"):
@@ -428,6 +433,8 @@ class Releases:
                 identity=plan["identity"],
                 sourceTask=plan["source"],
             )
+            if action in {"switch", "rollback"}:
+                t["_intended"] = deepcopy(plan["new"])
         self.persist(t)
         self.cfg.busy = key
         if plan:
@@ -581,6 +588,36 @@ class Releases:
                     current = delivery.check_live(
                         a, h, delivery.adapter(a).inspect(a, h)
                     )["current"]
+                    if t["action"] in {"switch", "rollback"} and t.get("_intended"):
+                        destination = t["_intended"]
+                        baseline = t["_baseline"]
+                        if t.get("binding") != binding(a, h):
+                            raise ValueError("目标绑定已改变，不能直接解除写入保护")
+                        if same_version(current, destination):
+                            if (
+                                a.get("version")
+                                and current["version"] != destination["version"]
+                            ):
+                                raise ValueError("现场版本与切换目标不一致")
+                            current["version"] = destination["version"]
+                            t.update(
+                                _destination=destination,
+                                status="success",
+                                recovery="verified",
+                                originalStatus=t["status"],
+                                detail="经人工核实，切换已生效，未重复执行",
+                            )
+                        elif same_version(current, baseline):
+                            if (
+                                a.get("version")
+                                and current["version"] != baseline["version"]
+                            ):
+                                raise ValueError("原版本证据与当前服务不符")
+                            current["version"] = baseline["version"]
+                        else:
+                            raise ValueError(
+                                "当前对象既不匹配原版本也不匹配切换目标，写入保持冻结"
+                            )
                     evidence = (
                         "已核实运行版本 "
                         + current["version"]

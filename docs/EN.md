@@ -1,4 +1,4 @@
-# FastLog OSS · 0.2.1 local preview
+# FastLog OSS · 0.3.0 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -28,7 +28,13 @@ See [the phase two guide](PHASE2.md) for the isolated loopback demo. Run `python
 
 Native Python releases use an existing service, an immutable source archive and a separate venv for each version. Prepare locked wheels before confirming a switch. The Compose adapter pins one existing service to an image digest in a registered final override. Other services stay in place. Switching may interrupt traffic. Neither operation can undo database writes or other persistent side effects.
 
-The console reads schema 1 and 2. Review the first upgrade, keep a full independent backup, and only grant Docker access to trusted operators. Docker and journal output are administrator-only. The FastLog container itself still uses mounted logs and dedicated SSH targets for remote work.
+The console reads schemas 1, 2 and 3. Review the first upgrade, keep a full independent backup, and only grant Docker access to trusted operators. Docker and journal output are administrator-only. The FastLog container itself still uses mounted logs and dedicated SSH targets for remote work.
+
+## 0.3.0 · Existing applications
+
+Use `sh Demo-Adoption.command` on macOS or Linux with a local Docker engine. Choose the Python orders service or a Compose API with a separate worker. Read the [local walkthrough](ADOPTION.md) for image prerequisites. The disposable console prints a loopback URL, a temporary admin passphrase and version details. Exit with Ctrl+C after all jobs finish.
+
+Discover a project under an approved directory, save an observation entry, run an isolated trial, prepare the original version and review adoption separately. Only verified single-instance, stateless HTTP services qualify. Trials run with no external network or business mounts and are removed after verification. The first adoption backs up the current configuration before enabling schema 3. Grant publishing separately, prepare and switch a release, then roll back to the original baseline before returning control. Quick handback is available for seven days. Detaching keeps the running entry point and files. Neither workflow restores application data. Review unresolved jobs against the actual service before taking further action.
 
 ## 0.2.1
 

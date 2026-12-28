@@ -116,7 +116,8 @@ const hasOutput = (a) =>
   (a.mode === 'python' && a.runtime?.kind === 'systemd');
 const mname = (a) =>
     a.mode === 'python'
-      ? 'Python · ' + (a.runtime?.kind === 'shell' ? '脚本' : 'systemd')
+      ? 'Python · ' + (a.runtime?.kind === 'shell' ? '脚本' :
+          a.runtime?.scope === 'user' ? '用户级 systemd' : '系统级 systemd')
       : modeInfo[a.mode][0],
   mark = (a) =>
     `<span class="appIcon ${modeInfo[a.mode][2]}">${ic(modeInfo[a.mode][1], 20)}</span>`;

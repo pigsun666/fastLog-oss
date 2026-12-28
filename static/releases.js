@@ -46,6 +46,7 @@ import {
   render,
   go,
 } from './common.js';
+import { activeJoin, joinBanner, joinBlocked, joinList, recordOf } from './adoption.js';
 import { dependencyReport, elapsed } from './evidence.js';
 import { progress, expectedVersion, stagedPicker, review, resultActions } from './rollout.js';
 const packages = (a) => S.pkgs[a.id] || [],
@@ -167,8 +168,8 @@ export function release() {
     return `<main class="workspace">${head(
       '发布控制台',
       '接入已有的服务或站点，完成配置后再选择制品。',
-      B('new', '新建应用', 'primary', 'plus')
-    )}<section class="card empty">尚未配置应用</section></main>`;
+      B('adopt', '接入已有项目', '', 'folder') + B('new', '新建应用', 'primary', 'plus')
+    )}${joinList() || '<section class="card empty">尚未配置应用</section>'}<div class="error" id="error" role="alert"></div></main>`;
   return `<div class="layout releaseLayout">${releaseRail()}<main class="content releaseContent"><div class="mobilePick">${select(
     'appPick',
     S.apps.map((x) => [x.id, x.name + ' · ' + x.env]),
@@ -178,6 +179,7 @@ export function release() {
  ${head(
    esc(a.name) + ' ' + env(a),
    esc([sourceHost(a.host).name, mname(a), actor(a)].join('  /  ')),
+   B('joinRecords', '接入记录', '', 'folder') +
    B('history', '发布历史', '', 'history') +
      (hasOutput(a)
        ? B(
@@ -191,6 +193,7 @@ export function release() {
      B('extra:' + a.id, '', 'icon', 'more', 'aria-label="应用操作"')
  )}
 
+ ${joinBanner(a)}
  <div id="liveStatus">${stats(a)}</div>
  <div class="between actionBar"><div class="tools">${B(
    'probe',
@@ -212,17 +215,18 @@ export function release() {
  }
  ${controls(a)}</div></div>
  ${
+   activeJoin() ? note('接入操作正在执行。' + B('adopt:' + activeJoin().id, '查看进度', 'link'), 'warn') :
    S.activeTask && S.run?.id !== S.activeTask
      ? note('有任务正在执行。' + B('task:' + S.activeTask, '查看任务', 'link'), 'warn')
      : ''
  }
  ${
-   a.needs && view !== 'task'
+   a.needs && view !== 'task' && !joinBlocked(a)
      ? note('上次任务结果需要核实，已暂停新的写操作。 ' + B('resolve', '核实现场', 'link'), 'warn')
      : ''
  }
  ${
-   (!a.publish || !S.feature) && a.mode !== 'docker'
+   (!a.publish || !S.feature) && a.mode !== 'docker' && !joinBlocked(a) && a.mode !== 'none'
      ? note(
          (S.feature ? '此应用尚未开启发布，' : '当前已关闭业务发布，') +
            B(S.feature ? 'edit:' + a.id : 'nav:system', '前往配置', 'link'),
@@ -230,7 +234,7 @@ export function release() {
        )
      : ''
  }
- ${progress(a, view)}
+ ${!joinBlocked(a) && (!recordOf(a.id) || (S.feature && a.publish) || view === 'task') ? progress(a, view) : ''}
 
  ${
    S.releaseError
@@ -238,7 +242,7 @@ export function release() {
      : ''
  }
  ${
-   view === 'loading'
+   joinBlocked(a) ? '' : view === 'loading'
      ? loader('正在获取制品和任务记录…')
      : view === 'task' && S.run
      ? taskView(a, S.run)
@@ -248,6 +252,8 @@ export function release() {
        : planView(a)
      : view === 'checking'
      ? `<div class="card pad">${loader('正在核对制品、目标状态及恢复条件…')}</div>`
+     : a.candidate && staged(a) && (!S.feature || !a.publish)
+     ? stagedPicker(a, '', 'disabled')
      : a.publish && S.feature
      ? staged(a)
        ? stagedPicker(a, a.mode === 'python' ? pickView(a) : '', allowed(a) ? '' : 'disabled')
@@ -259,7 +265,7 @@ export function release() {
  <div id="error" class="error" role="alert"></div></main></div>`;
 }
 function allowed(a) {
-  return S.feature && a.publish && !a.needs && !busy();
+  return S.feature && a.publish && !a.needs && !busy() && !joinBlocked(a);
 }
 function pickView(a) {
   let disabled = allowed(a) ? '' : 'disabled',
@@ -393,7 +399,7 @@ export async function loadRelease() {
   S.expectedVersion = '';
   S.image = '';
   try {
-    if (S.activeTask) {
+    if (S.activeTask && !activeJoin()) {
       const r = await api(taskPath(S.activeTask));
       if (seq !== S.pageVersion) return;
       const follow = S.followRun;

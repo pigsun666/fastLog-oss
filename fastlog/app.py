@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, delivery, diagnostics, logs, monitor, policy
+from .adoptions import Adoptions
 from .auth import Sessions
 from .config import Config
 from .releases import Releases, safe
@@ -28,6 +29,8 @@ def create_app(home=None, *, sample=False):
         cfg = Config(store, sample=sample)
     sessions = Sessions(store, cfg.current)
     queue = Releases(cfg)
+    adoption = Adoptions(queue)
+    queue.adoption = adoption
     sampler = monitor.Monitor(cfg.current)
     cfg.refresh = sampler.refresh
 
@@ -37,11 +40,14 @@ def create_app(home=None, *, sample=False):
             if store.active.read_bytes() != cfg.accepted:
                 raise RuntimeError("启动时配置已改变，请重新启动")
             queue.recover()
+            adoption.recover()
             sampler.start()
             try:
                 yield
             finally:
                 sampler.stop()
+                if adoption.thread:
+                    adoption.thread.join()
                 if queue.thread:
                     queue.thread.join()
 
@@ -49,6 +55,8 @@ def create_app(home=None, *, sample=False):
     app.state.cfg = cfg
     app.state.releases = queue
     app.state.sessions = sessions
+    app.state.adoption = adoption
+    app.include_router(adoption.router(sessions))
     admin = Depends(sessions.admin_only)
     user = Depends(sessions.user)
 
@@ -135,6 +143,10 @@ def create_app(home=None, *, sample=False):
                 )
                 if a["mode"] in ("python", "compose"):
                     queue.stages.summary(a, lookup(data["hosts"], a["host"]))
+            if role == "admin":
+                adoption.state(data)
+                if demo := getattr(app.state, "demo", None):
+                    data["demo"] = demo
             return {**data, **identity(role)}
 
     @app.post("/api/config")

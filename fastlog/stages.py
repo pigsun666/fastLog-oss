@@ -18,6 +18,8 @@ def binding(a, h):
     # Bind ownership to the deployment target, not a label, cache policy or
     # monitoring preference. Plans still require an exact configuration rev.
     target = {k: a.get(k) for k in ("id", "mode", "host", "account", "env", "runtime")}
+    if a.get("adoption"):
+        target["adoption"] = a["adoption"]
     target["delivery"] = {
         k: v
         for k, v in (a.get("delivery") or {}).items()
@@ -59,6 +61,30 @@ class Stages:
     def __init__(self, queue):
         self.q = queue
 
+    def lineage(self, a, h):
+        """A rollback consumes one switch, never creating a forward rollback loop."""
+        sig = binding(a, h)
+        stack = []
+        for t in self.q.tasks.values():
+            if (
+                t.get("app") != a["id"]
+                or t.get("binding") != sig
+                or t["status"] != "success"
+            ):
+                continue
+            if t["action"] == "switch":
+                if stack and not same_version(
+                    stack[-1]["_destination"], t["_baseline"]
+                ):
+                    stack.clear()
+                stack.append(t)
+            elif t["action"] == "rollback":
+                if not stack or stack[-1]["id"] != t["sourceTask"]:
+                    stack.clear()
+                else:
+                    stack.pop()
+        return stack
+
     def records(self, a, h):
         """Latest usable candidate and most recent completed switch for this binding."""
         sig = binding(a, h)
@@ -78,6 +104,9 @@ class Stages:
             ):
                 pending = pending or t
             elif t["action"] in ("switch", "rollback") and t["status"] == "success":
+                if a.get("adoption"):
+                    active = self.lineage(a, h)
+                    return pending, active[-1] if active else None
                 return pending, t
         return pending, None
 
@@ -119,6 +148,28 @@ class Stages:
 
     def live(self, a, h):
         result = delivery.check_live(a, h, delivery.adapter(a).inspect(a, h))
+        if a.get("adoption"):
+            with self.q.lock:
+                baseline = self.q.adoption.records[a["id"]]["baseline"]
+                live = result["current"]
+                chain = self.lineage(a, h)
+                if chain:
+                    expected = chain[-1]["_destination"]
+                    matches = same_version(live, expected)
+                elif a["mode"] == "compose":
+                    expected = baseline
+                    matches = all(
+                        live.get(k) == expected.get(k)
+                        for k in ("identity", "imageId", "image")
+                    )
+                else:
+                    expected = baseline["target"]
+                    matches = same_version(live, expected)
+                if not matches or (
+                    a.get("version") and live["version"] != expected["version"]
+                ):
+                    raise ValueError("运行对象与已登记版本不符，停止发布并核实现场")
+                live["version"] = expected["version"]
         if result.get("identity"):
             with self.q.lock:
                 if any(

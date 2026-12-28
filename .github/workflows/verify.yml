@@ -14,7 +14,7 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
         python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
     steps:
@@ -51,6 +51,10 @@ jobs:
           docker pull python:3.13-slim
           python tests/compose_smoke.py --api
           python tests/compose_browser.py
+          python tests/adopt_compose_smoke.py
+          python tests/adoption_smoke.py
+          python tests/adoption_browser.py
+          python tests/adoption_compose_browser.py
   container:
     runs-on: ubuntu-24.04
     timeout-minutes: 12

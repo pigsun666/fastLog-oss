@@ -33,9 +33,9 @@ def load(data):
     if (
         not isinstance(result, dict)
         or type(result.get("schema_version")) is not int
-        or result.get("schema_version") not in (1, 2)
+        or result.get("schema_version") not in (1, 2, 3)
     ):
-        raise ValueError("只接受 schema_version 为 1 或 2 的配置")
+        raise ValueError("只接受 schema_version 为 1、2 或 3 的配置")
     return result
 
 
@@ -86,6 +86,7 @@ class Config:
         self.draft = store.home / "config" / ".draft.json"
         self.history = store.home / "config" / "history"
         self.busy = ""
+        self.access_revision = b""
         self.policy_file = store.config.parent / "health-policy.json"
         self.policy = policy.read(self.policy_file)
         self.refresh = lambda: None
@@ -149,6 +150,7 @@ class Config:
 
     def rev(self):
         h = hashlib.sha256(self.accepted)
+        h.update(self.access_revision)
         h.update(repr(sorted(self.policy.items())).encode())
         for content in (
             self.disk(),
@@ -232,7 +234,7 @@ class Config:
         else:
             raise ValueError("未知配置项")
         try:
-            if requires_v2(d):
+            if d["schema_version"] < 2 and requires_v2(d):
                 d["schema_version"] = 2
         except (TypeError, AttributeError):
             raise ValueError("请检查应用或主机配置") from None
@@ -348,12 +350,12 @@ class Config:
             self.draft.unlink()
         self.refresh()
 
-    def snapshot_v1(self):
+    def snapshot_v1(self, target=2):
         # Artifacts are immutable. Copy the old instance metadata, link large
         # package payloads so future retention never removes a downgrade copy.
         import shutil
 
-        backup = self.store.home / ("pre-v2-" + uid())
+        backup = self.store.home / (f"pre-v{target}-" + uid())
         backup.mkdir(mode=0o700)
 
         def copy_file(source, dest):
@@ -382,7 +384,10 @@ class Config:
                 if not path.is_dir():
                     copy_file(path, backup / path.relative_to(self.store.home))
         atomic(backup / "config" / "config.yaml", self.accepted)
-        atomic(backup / "COMPLETE", b"FastLog OSS v1\n")
+        atomic(
+            backup / "COMPLETE", f"FastLog OSS v{self.doc['schema_version']}\n".encode()
+        )
+        return backup
 
     def handle(self, p, actor):
         action = p.get("action")

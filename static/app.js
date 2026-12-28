@@ -34,6 +34,9 @@ import {
   loadWorkspace,
   leaveWorkspace,
 } from './workspace.js';
+import {
+  activeJoin, resumeJoin, openJoin, leaveJoin, joinPage, joinAction, joinValue,
+} from './adoption.js';
 function top() {
   const focus = ['logs', 'monitor', 'release'].includes(S.page) ? S.page : 'apps';
   return `<header><div class="brand"><i>${ic('logo', 23)}</i>FastLog <span>OSS</span></div>
@@ -42,6 +45,7 @@ function top() {
    .map(([k, n, i]) => B('nav:' + k, n, 'topTab ' + (k === focus ? 'sel' : ''), i))
    .join('')}</nav>
  <div class="topTools">${
+   activeJoin() ? B('adopt:' + activeJoin().id, '接入进行中', 'soft', 'clock') :
    S.activeTask ? B('task:' + S.activeTask, '任务进行中', 'soft', 'clock') : ''
  }<span>${admin() ? '管理员' : '只读访问'}</span><span class="vline"></span>${B(
     'logout',
@@ -83,7 +87,9 @@ function show(move = false) {
         )
       : '') + (S.restart ? note('监听地址或端口已修改，重启 FastLog 后生效。', 'warn') : '');
   let html =
-    p === 'wizard'
+    p === 'adopt'
+      ? joinPage()
+      : p === 'wizard'
       ? wizard()
       : p === 'release'
       ? release()
@@ -94,7 +100,9 @@ function show(move = false) {
         }<div class="error" id="error" role="alert"></div></main></div>`;
   $('#app').innerHTML = top() + html;
   document.title =
-    (p === 'wizard'
+    (p === 'adopt'
+      ? '接入已有项目'
+      : p === 'wizard'
       ? S.w.editing
         ? '编辑应用'
         : '新建应用'
@@ -104,6 +112,7 @@ function show(move = false) {
 async function navigate(page, id) {
   if (!admin() && !['logs', 'monitor'].includes(page)) return;
   if (S.w) return discardWizard(() => go(page, id));
+  if (S.page === 'adopt' && !leaveJoin(() => go(page, id))) return;
   leaveWorkspace();
   close();
   S.pageVersion++;
@@ -112,6 +121,7 @@ async function navigate(page, id) {
   S.filter = '全部环境';
   S.statusFilter = 'all';
   S.subtab = 'pending';
+  if (page === 'adopt') return openJoin(id);
   if (page === 'release') {
     if (id && S.apps.some((a) => a.id === id)) S.active = id;
     S.pkg = '';
@@ -163,7 +173,9 @@ async function connect(s) {
     if (!s.role) return login(s);
     S.role = s.role;
     if (await refresh()) {
-      S.followRun = !!S.activeTask;
+      const onboarding = admin() && resumeJoin();
+      S.followRun = !!S.activeTask && !activeJoin();
+      if (onboarding && !S.followRun) return go('adopt', onboarding);
       go(admin() && S.activeTask ? 'release' : admin() && !S.sources.length ? 'apps' : 'logs');
     }
   } catch (e) {
@@ -187,6 +199,7 @@ async function act(k, id, param) {
   if (k === 'log') return go('logs', id);
   if (k === 'open') return go('release', id);
   if (admin()) {
+    if ((await joinAction(k, id, param)) !== false) return;
     if ((await configAction(k, id, param)) !== false) return;
     if ((await releaseAction(k, id, param)) !== false) return;
   }
@@ -205,6 +218,7 @@ function change(el) {
     return;
   }
   if (admin()) {
+    if (joinValue(k, v) !== false) return;
     if (configValue(k, v, el) !== false) return;
     if (releaseValue(k, v, el) !== false) return;
   }

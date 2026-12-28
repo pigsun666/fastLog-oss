@@ -43,6 +43,10 @@ def eligible(queue, a, h):
     sig = binding(a, h)
     keep = a["delivery"]["keep"]
     protected = set()
+    if a.get("adoption"):
+        for step in queue.stages.lineage(a, h):
+            protected.add(step["_baseline"]["release"])
+            protected.add(step["_destination"]["release"])
     owned = {}
     for t in reversed(queue.tasks.values()):
         if t.get("binding") != sig:

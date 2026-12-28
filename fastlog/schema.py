@@ -107,6 +107,8 @@ class Image(Model):
 
 
 class PythonRuntime(Model):
+    scope: Literal["user", "system"] | None = None
+    uid: int | None = Field(default=None, ge=1, strict=True)
     kind: Literal["systemd", "shell"]
     unit: str = ""
     scripts: str = ""
@@ -129,6 +131,7 @@ class DockerRuntime(Model):
 
 
 class Application(Model):
+    adoption: ID | None = None
     delivery: PythonSource | Image | None = Field(default=None, discriminator="kind")
     runtime: PythonRuntime | ComposeRuntime | DockerRuntime | None = Field(
         default=None, discriminator="kind"
@@ -175,7 +178,7 @@ class Application(Model):
 
 
 class Document(Model):
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     feature: StrictBool = False
     manual: StrictBool = False
     monitor: StrictBool = True
@@ -488,6 +491,27 @@ def normalize(document, store):
             raise ValueError(item["name"] + " 仍引用无效日志来源，请先改绑")
         if item["logs"] and not item["defaultSource"]:
             item["defaultSource"] = item["logs"][0]
+        r = item.get("runtime") or {}
+        if not item.get("adoption"):
+            item.pop("adoption", None)
+        elif d["schema_version"] < 3 or item["mode"] not in {"python", "compose"}:
+            raise ValueError("受管接入关系必须与 v3 应用匹配")
+        if item["mode"] == "python":
+            if r.get("scope") == "user":
+                if (
+                    not item.get("adoption")
+                    or r.get("kind") != "systemd"
+                    or not r.get("uid")
+                    or item.get("sudo")
+                ):
+                    raise ValueError("用户服务仅支持已核实 UID 的接入，不允许 sudo")
+            else:
+                if r.get("uid") is not None or (
+                    r.get("scope") and d["schema_version"] < 3
+                ):
+                    raise ValueError("运行作用域与用户 UID 不匹配")
+                r.pop("uid", None)
+                r.pop("scope", None)
         path = validate_app(item, h, store)
         key = (h["ip"].lower(), h["port"])
         mode = item["mode"]
@@ -508,6 +532,8 @@ def normalize(document, store):
                 else "shell/" + item["runtime"]["scripts"]
             )
         if identity:
+            if r.get("scope") == "user":
+                identity = f"user/{r['uid']}/{identity}"
             if (key, identity) in units:
                 raise ValueError("同一主机的运行目标不能重复登记")
             units.add((key, identity))
@@ -517,7 +543,7 @@ def normalize(document, store):
                     r, old = item["runtime"], other["runtime"]
                     if r["project"] == old["project"] or path == prev:
                         if (
-                            d["schema_version"] == 2
+                            d["schema_version"] >= 2
                             and item["account"] == other["account"]
                             and all(r[k] == old[k] for k in r if k != "service")
                         ):

@@ -321,3 +321,78 @@ def test_online_index_requires_review_and_forbids_inline_credentials(example):
         assert config(c, "settings", item, "check")["upgrade"]
         config(c, "settings", item, upgrade=True)
         assert state(c)["settings"]["python_index"] == "https://mirror.test/simple"
+
+
+def test_switch_interruption_after_new_version_is_live(example, monkeypatch):
+    home, a, live = example
+    with login(home) as c:
+        admin(c)
+        install(c, a)
+        prepared = prepare(c)
+
+        def interrupted(a, h, old, new, *args):
+            live.update(new)
+            raise DeployError("结果写入前中断", "manual")
+
+        monkeypatch.setattr(native, "switch", interrupted)
+        t = task(c, preview(c, "switch", candidate=prepared["id"]), confirm="orders")
+        assert "_intended" not in t and t["recovery"] == "manual"
+        current = deepcopy(live)
+        live["content"] = "unknown"
+        post(c, "resolve", 400, task=t["id"], note="现场对象不匹配")
+        assert state(c)["apps"][0]["needs"]
+        live.update(current)
+    with login(home) as c:
+        admin(c)
+        post(c, "resolve", task=t["id"], note="已复核新进程与实际版本")
+        a = state(c)["apps"][0]
+        assert not a["needs"] and not a["candidate"]
+        assert a["current"] == "1.5.0" and a["previous"]["version"] == "1.4.2"
+        detail = c.get("/api/tasks/" + t["id"]).json()
+        assert detail["status"] == "success" and detail["originalStatus"] == t["status"]
+        assert "_intended" not in detail
+        t = task(c, preview(c, "rollback"), confirm="orders")
+        assert t["recovery"] == "manual"
+        post(c, "resolve", task=t["id"], note="复核回退已生效")
+        assert state(c)["apps"][0]["current"] == "1.4.2"
+
+
+def test_slow_scan_cannot_block_state_or_commit_after_access_change(
+    example, monkeypatch
+):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastlog import adoption_schema
+
+    home, _, _ = example
+    scanning = threading.Event()
+    release = threading.Event()
+
+    def probe(snapshot, access, s):
+        scanning.set()
+        assert release.wait(8)
+        return adoption_schema.blocked("测试识别")
+
+    monkeypatch.setattr(adoption_schema, "scan", probe)
+    with login(home) as c, ThreadPoolExecutor(max_workers=2) as pool:
+        admin(c)
+        rev = state(c)["rev"]
+        pending = pool.submit(
+            c.post,
+            "/api/adopt",
+            json=dict(
+                rev=rev,
+                id="existing",
+                action="scan",
+                spec=dict(id="existing", name="Old app"),
+            ),
+        )
+        try:
+            assert scanning.wait(4)
+            assert pool.submit(state, c).result(timeout=2)["rev"] == rev
+            post(c, "onboarding", rev=rev, sourceRoot="/tmp/another-source")
+        finally:
+            release.set()
+        assert pending.result(timeout=3).status_code == 409
+        assert not state(c)["adoptions"]

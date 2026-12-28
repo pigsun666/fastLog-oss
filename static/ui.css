@@ -3063,3 +3063,124 @@ pre.context {
   .termBody .stepEvidence { display: grid; }
   .stepEvidence .btn { justify-self: start; }
 }
+
+/* Existing project onboarding retains the same shell, controls and layout as app setup. */
+.joinList,
+.joinAccess,
+.joinBanner {
+  margin-bottom: 18px;
+}
+.joinList .between,
+.joinBanner,
+.joinBanner > div,
+.joinExit > .tools,
+.joinAccess .between,
+.joinWizard .formFoot {
+  flex-wrap: wrap;
+}
+.joinList .historyRow > .ident { flex: 1 1 235px; }
+.joinList .historyRow > .ident > div { min-width: 0; }
+.joinList .historyRow:last-child { padding-bottom: 0; }
+.joinBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 18px;
+  gap: 10px;
+}
+.joinBanner > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  color: var(--body);
+  font-size: 13px;
+}
+.joinBanner > div:first-child { flex: 1 1 220px; }
+.joinSummary small,
+.joinWizard .formcontent,
+.joinWizard .formTitle,
+.joinWizard .form,
+.joinWizard .sectionHead,
+.joinBanner > div,
+.joinEvents,
+.joinExit,
+.joinProof { min-width: 0; overflow-wrap: anywhere; }
+.joinSummary .between { align-items: center; }
+.joinSummary .kv { margin: 12px 0; }
+.joinSummary > .btn { margin-top: 14px; }
+.joinScope {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.joinScope .tools { margin: 8px 0 12px; gap: 7px; }
+.joinScope small { display: block; margin: 5px 0; }
+.joinFields {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 15px;
+}
+.joinFields summary {
+  cursor: pointer;
+  padding: 13px 0;
+  color: var(--g);
+  font-weight: 560;
+  font-size: 13px;
+}
+.joinFields[open] { padding-bottom: 14px; }
+.joinFields[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.joinFields .fields + .toggle { margin-top: 12px; }
+.joinProof > div,
+.joinEvents > div {
+  display: grid;
+  align-items: start;
+  gap: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  color: var(--body);
+  font-size: 13px;
+}
+.joinProof > div { grid-template-columns: minmax(100px, 23%) minmax(0, 1fr) auto; }
+.joinEvents > div { grid-template-columns: 150px minmax(0, 1fr); }
+.joinEvents p { margin-top: 2px; }
+.joinEvents time { font: 12px/1.75 var(--mono); color: var(--muted); }
+.joinWizard .formcontent ul { margin: 6px 0; padding-left: 18px; }
+.joinExit {
+  background: var(--light);
+  padding: 16px;
+  border-radius: 9px;
+}
+.joinExit p { margin: 8px 0 14px; color: var(--body); font-size: 13px; }
+.joinExit .notice { background: #fff6ea; }
+.joinWizard .formFoot .tools { justify-content: flex-end; }
+.joinWizard .stepper button:disabled { cursor: default; }
+[data-key="adoptJSON"] { font: 12px/1.6 var(--mono); }
+@media (max-width: 960px) {
+  .joinWizard .wizLayout { grid-template-columns: minmax(0, 1fr); }
+  .joinWizard .summary { order: -1; }
+  .joinWizard .joinSummary .kv { display: none; }
+  .joinSummary .joinScope { margin-top: 8px; padding-top: 8px; }
+  .joinWizard .joinScope .tools { margin: 4px 0; }
+  .joinSummary > .btn { margin-top: 4px; }
+}
+@media (max-width: 680px) {
+  .sectionHead:has([data-act="adopt"]) { flex-wrap: wrap; }
+  .sectionHead:has([data-act="adopt"]) > .tools { flex-shrink: 1; }
+  .joinWizard .stepper button { min-width: 0; }
+  .joinWizard .formFoot .tools { justify-content: flex-start; }
+  .joinWizard .formFoot .btn { min-width: 0; padding: 7px 10px; }
+  .joinProof > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .joinProof > div b { grid-column: 1 / -1; grid-row: 2; }
+  .joinEvents > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .joinList .historyRow > .tools { flex-shrink: 1; }
+  .joinWizard .sectionHead .tools { flex-wrap: wrap; max-width: 100%; }
+  .joinWizard .joinSummary .tools { gap: 4px; }
+  .joinWizard .joinSummary .badge { font-size: 11px; }
+  .joinWizard .joinSummary small { font-size: 11px; }
+}
+
+#joinPending:empty { display: none; }
+.joinWizard .formTitle .badge { flex-shrink: 0; }
+.joinWizard .summary { max-height: calc(100dvh - 100px); overflow-y: auto; }
+@media (max-width: 960px) {
+  .joinWizard .summary { max-height: none; }
+}

@@ -376,10 +376,11 @@ class Project:
         _require(len(matches) == 1, "仅允许操作已存在的单个服务容器")
         c = matches[0]
         if strict:
-            paths = ",".join(map(str, [*self.files, self.override]))
+            chain = [*self.files, *([self.override] if self.override else [])]
+            paths = ",".join(map(str, chain))
             _require(
                 c["Config"]["Labels"].get(LABEL + "project.config_files") == paths,
-                "当前容器未按已登记文件顺序和末位覆盖文件启动",
+                "当前容器未按已确认的配置文件顺序启动",
             )
         return c, others
 

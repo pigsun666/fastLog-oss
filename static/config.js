@@ -45,6 +45,7 @@ import {
   render,
   go,
 } from './common.js';
+import { joinList, joinAccess, recordOf } from './adoption.js';
 import { evidenceAction, evidenceValue, policyCard, policyText, minimumTimeout } from './evidence.js';
 import {
   allowedHost,
@@ -122,9 +123,10 @@ export function applications() {
     head(
       '应用',
       '管理应用的部署目标、日志来源和发布规则。',
-      B('new', '新建应用', 'primary', 'plus')
+      B('adopt', '接入已有项目', '', 'folder') + B('new', '新建应用', 'primary', 'plus')
     ) +
-    (!S.apps.length
+    joinList() +
+    (!S.apps.length && !S.adoptions?.length
       ? `<div class="intro"><div><strong>接入第一个应用</strong><p>可以管理已有服务或站点，也可以只接入日志和监控。</p>${B(
           'nav:sources',
           '仅添加日志来源' + ic('next', 15),
@@ -172,8 +174,9 @@ export function appRows() {
                 : esc(a.current || '尚未发布')
               : badge('未启用')
           }</div><div class="tools rowActions">${B('edit:' + a.id, '编辑', 'link')}${B(
-            'open:' + a.id,
-            a.mode === 'docker' ? '查看状态' : a.candidate ? '继续发布' : '去发布',
+            (a.mode === 'none' ? 'adopt:' : 'open:') + a.id,
+            a.mode === 'none' ? (recordOf(a.id) ? '接入详情' : '继续接入') :
+              a.mode === 'docker' ? '查看状态' : a.candidate ? '继续发布' : '去发布',
             'link'
           )}${B('extra:' + a.id, '', 'icon', 'more', 'aria-label="更多应用操作"')}</div></div>`
       )
@@ -211,6 +214,7 @@ function startWizard(a, stage = 1, yes = false) {
   S.filter = '全部环境';
   S.w = Object.assign(model(), clone(a));
   delete S.w._stage;
+  delete S.w.management;
   delete S.w.candidate;
   delete S.w.previous;
   S.stage = Math.max(1, Math.min(Number(stage) || 1, 5));
@@ -730,7 +734,7 @@ function validate(a, n) {
 
 function appData(a) {
   let x = clone(a);
-  for (let k of ['editing', 'needs', 'current', 'rev', 'running', '_stage']) delete x[k];
+  for (let k of ['editing', 'needs', 'current', 'rev', 'running', '_stage', 'management']) delete x[k];
   if (x.mode === 'none') {
     x.publish = x.control = false;
   }
@@ -941,9 +945,31 @@ function extraApps(id) {
         ['独立启停', !a.control ? '未授权' : !S.manual ? '已配置，全局关闭' : '已授权'],
       ]),
     B('edit:' + id, '编辑', '', 'edit') +
-      B('copy:' + id, '复制', '', 'copy') +
-      B('remove:apps:' + id, '删除', 'red', 'trash')
+      (recordOf(id) ? B('adopt:' + id, '接入记录', '', 'history') : '') +
+      (a.adoption ? '' :
+        B('copy:' + id, '复制', '', 'copy') + B('remove:apps:' + id, '删除', 'red', 'trash'))
   );
+}
+// Editing an adopted app must preserve its service binding and immutable baseline.
+function editPermissions(a) {
+  const item = clone(a);
+  for (const k of ['management', 'current', 'needs', 'candidate', 'previous', 'running', 'rev'])
+    delete item[k];
+  modal('受管应用权限 · ' + a.name,
+    rows([
+      ['应用 ID', a.id], ['目标主机', sourceHost(a.host).name + ' / ' + a.account],
+      ['受管入口', mname(a) + ' · ' + actor(a)],
+    ]) +
+    note('服务入口与基线由接入记录保护。发布和独立启停分别受全局与应用授权控制。') +
+    toggle('w.publish', a.publish, '允许发布', S.feature ? '全局发布已开启。' : '全局发布关闭，当前只能保存应用授权。') +
+    toggle('w.control', a.control, '允许独立启停', S.manual ? '全局独立启停已开启。' : '全局独立启停已关闭。') +
+    toggle('w.monitor', a.monitor, '持续监控'),
+    cancel + B('accept', '核对配置', 'primary', 'check'),
+    () => {
+      for (const key of ['publish', 'control', 'monitor'])
+        item[key] = $('#modal [data-key="w.' + key + '"]').checked;
+      return checkChange('apps', item, { creating: false });
+    }, true);
 }
 function syncWiz() {
   const a = S.w;
@@ -965,6 +991,7 @@ export function configValue(k, v, el) {
     return syncWiz();
   }
   if (group === 'w') {
+    if (!a) return;
     if (key === 'host') {
       let h = sourceHost(v);
       return modeTo(
@@ -1097,8 +1124,13 @@ export async function configAction(k, id, param) {
       a.publish = false;
       a.control = false;
       return checkConfig();
-    case 'edit':
-      return startWizard({ ...S.apps.find((x) => x.id === id), editing: true });
+    case 'edit': {
+      const item = S.apps.find((x) => x.id === id);
+      const record = recordOf(id);
+      if (record?.busy || ['manual', 'ready'].includes(record?.stage)) return go('adopt', id);
+      if (item?.adoption) return editPermissions(item);
+      return startWizard({ ...item, editing: true });
+    }
     case 'copy': {
       const item = S.apps.find((x) => x.id === id);
       return startWizard({
@@ -1362,6 +1394,7 @@ export function configuration() {
 
   return (
     head('系统与访问', '修改前可查看配置差异。访问口令由服务端管理。', save) +
+    joinAccess() +
     `<section class="card pad settings"><h2>业务操作</h2>
  ${toggle(
    'admin.feature',

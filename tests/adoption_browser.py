@@ -1,0 +1,247 @@
+"""Local Chromium acceptance for adopting, releasing and returning an existing app.
+
+Only use the ephemeral Python and Compose fixtures. The console is created by
+browser_flow.instance, and the trial image must already be available locally.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+from browser_flow import button, field, instance
+from playwright.sync_api import expect, sync_playwright
+
+
+def exercise(
+    base,
+    spec,
+    source_root,
+    managed_root="",
+    *,
+    package=None,
+    image=None,
+    next_version="1.5.0",
+    verify=None,
+):
+    """Drive the shared flow. Verify the original and new runtime after each step."""
+    assert (package is None) != (image is None)
+    original = spec["release"]
+    project = spec["id"]
+    data = {**spec, "kind": "auto", "env": "生产"}
+    with instance(Path(base)) as (origin, token), sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            headless=True, executable_path=os.getenv("FASTLOG_TEST_CHROMIUM")
+        )
+        page = browser.new_page(viewport={"width": 1380, "height": 940}, locale="zh-CN")
+        page.set_default_timeout(25000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on(
+            "response",
+            lambda r: (
+                errors.append((r.status, r.url))
+                if r.status >= 400 and "/api/" in r.url
+                else None
+            ),
+        )
+        dialog = page.locator("#modal")
+
+        def click(key, scope=""):
+            button(page, key, scope).first.click()
+
+        def fill(key, value):
+            field(page, key).fill(str(value))
+
+        def enable(key):
+            item = field(page, key)
+            expect(item).not_to_be_checked()
+            item.locator("..").click()
+            expect(item).to_be_checked()
+
+        def accept():
+            click("accept", "#modal")
+
+        def closed():
+            expect(dialog).not_to_be_visible(timeout=60000)
+
+        def state():
+            response = page.request.get(origin + "/api/state")
+            assert response.ok, response.status
+            return response.json()
+
+        def application():
+            return next(a for a in state()["apps"] if a["id"] == project)
+
+        def check_runtime(version):
+            if verify:
+                verify(version)
+            assert not errors, errors
+
+        def stage(expected):
+            for width in (390, 1380):
+                page.set_viewport_size({"width": width, "height": 940})
+                overflow = page.evaluate(
+                    "() => document.documentElement.scrollWidth - window.innerWidth"
+                )
+                assert overflow <= 1, (expected, width, overflow)
+            record = next(r for r in state()["adoptions"] if r["id"] == project)
+            assert record["stage"] == expected, (record["stage"], record["error"])
+            assert not record["busy"], record["busy"]
+            check_runtime(original)
+            print("PASS project onboarding", expected, flush=True)
+
+        def run(op, target, stage_name):
+            click("joinPreview:" + op)
+            expect(field(page, "joinAck")).to_be_attached(timeout=60000)
+            if op in {"adopt", "undo", "detach", "reconcile"}:
+                fill("joinConfirm", project)
+            enable("joinAck")
+            accept()
+            closed()
+            if op == "trial":
+                page.reload()
+            area = ".formFoot" if target.startswith("joinStep:") else ".joinWizard"
+            expect(button(page, target, area).first).to_be_visible(timeout=180000)
+            stage(stage_name)
+
+        def wait_release(label, expected):
+            expect(page.locator(".task .bar h2")).to_contain_text(
+                "执行成功", timeout=180000
+            )
+            check_runtime(expected)
+            assert application()["current"] == expected
+            print("PASS", label, expected, flush=True)
+
+        try:
+            page.goto(origin)
+            page.locator("#token").fill(token)
+            page.locator("#entry button").click()
+            click("nav:apps", "nav")
+            click("nav:system", ".sidebar")
+            enable("setting.docker")
+            click("saveSettings")
+            accept()
+            closed()
+
+            click("onboarding")
+            fill("onboard.sourceRoot", source_root)
+            fill("onboard.managedRoot", managed_root)
+            enable("onboard.trial")
+            enable("onboard.adopt")
+            accept()
+            closed()
+            expect(page.locator(".joinAccess")).to_contain_text(str(source_root))
+            assert not state()["feature"]
+
+            click("nav:apps", "nav")
+            click("adopt")
+            click("importAdoption")
+            fill("adoptJSON", json.dumps(data, ensure_ascii=False))
+            accept()
+            closed()
+            expect(field(page, "join.id")).to_have_value(project)
+            click("joinDraft")
+            expect(field(page, "join.id")).to_be_disabled()
+            stage("draft")
+            page.reload()
+            expect(field(page, "join.id")).to_have_value(project)
+            click("joinScan")
+            if spec.get("allowStatus") and spec.get("scripts"):
+                accept()
+            expect(page.locator(".joinProof")).to_be_visible(timeout=60000)
+            stage("review")
+            click("joinObserve")
+            accept()
+            closed()
+            app = application()
+            assert app["mode"] == "none" and not app["publish"] and not app["control"]
+            click("nav:release", "nav")
+            expect(button(page, "localFile")).to_have_count(0)
+            click("adopt:" + project, ".joinBanner")
+            click("joinStep:3", ".formFoot")
+            run("trial", "joinStep:5", "passed")
+            click("joinStep:5", ".formFoot")
+            run("prepare", "joinPreview:adopt", "ready")
+            page.reload()
+            run("adopt", "joinPreview:undo", "managed")
+            app = application()
+            assert app["current"] == original and not app["publish"]
+            assert not app["control"] and state()["schema_version"] == 3
+
+            click("edit:" + project, ".formFoot")
+            enable("w.publish")
+            expect(field(page, "w.control")).not_to_be_checked()
+            accept()
+            expect(dialog.locator(".modalH")).to_contain_text("核对配置", timeout=60000)
+            accept()
+            closed()
+            assert application()["publish"]
+            click("nav:apps", "nav")
+            click("nav:system", ".sidebar")
+            enable("admin.feature")
+            click("saveSettings")
+            accept()
+            closed()
+            click("nav:apps", "nav")
+            click("open:" + project)
+
+            if package is not None:
+                with page.expect_file_chooser() as chooser:
+                    click("localFile")
+                chooser.value.set_files(package)
+                expect(page.locator(".pkgRow.chosen")).to_contain_text(next_version)
+            else:
+                fill("release.image", image)
+            fill("release.version", next_version)
+            click("preview")
+            click("execute")
+            wait_release("prepare", original)
+            click("continueCandidate")
+            fill("plan.prod", project)
+            click("execute")
+            wait_release("release", next_version)
+            click("adopt:" + project, ".joinBanner")
+            expect(button(page, "joinPreview:undo")).to_be_disabled()
+            click("open:" + project, ".formFoot")
+            click("rollback")
+            fill("plan.prod", project)
+            click("execute")
+            wait_release("rollback", original)
+            click("adopt:" + project, ".joinBanner")
+            run("undo", "joinStep:1", "returned")
+            app = application()
+            assert app["mode"] == "none" and not app["publish"] and not app["control"]
+            assert not errors, errors
+        except Exception:
+            print(page.locator("body").inner_text()[-1400:], errors, flush=True)
+            raise
+        finally:
+            browser.close()
+
+
+def main():
+    from adopt_python_smoke import demo
+
+    with demo() as (base, spec):
+
+        def verify(expected):
+            url = f"http://127.0.0.1:{spec['port']}/version"
+            with urllib.request.urlopen(url, timeout=5) as response:
+                assert json.load(response)["version"] == expected
+
+        legacy = base / "adopt" / "legacy"
+        exercise(
+            base,
+            spec,
+            legacy,
+            base / "adopt" / "managed",
+            package=legacy / "packages" / "orders-1.5.0.zip",
+            verify=verify,
+        )
+
+
+if __name__ == "__main__":
+    main()
