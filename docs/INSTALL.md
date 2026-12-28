@@ -87,7 +87,7 @@ icacls $base /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(C
 
 上面的权限设置仅适用于新建的专用目录，分别授予 SYSTEM 和管理员完全控制、LocalService 修改权限。服务账户还需要对程序、虚拟环境和业务日志有读取权限。初始化使用的环境变量只对当前终端生效，服务实例目录由 XML 独立设置。服务输出位于 `%ProgramData%\FastLogOSS\service-logs`。
 
-用 `.\scripts\service.bat stop` 停止服务。接入业务服务时，请填写已有的 Windows 服务注册名，并按需单独授予服务控制和目标目录权限。不要把管理服务自身设为业务目标。
+用 `.\scripts\service.bat stop` 停止服务。脚本会等待 Windows 返回已停止状态。若等待超时，先检查服务和未结束的任务，再更换文件或卸载。接入业务服务时，请填写已有的 Windows 服务注册名，并按需单独授予服务控制和目标目录权限。不要把管理服务自身设为业务目标。
 
 ## 4. Docker Compose
 

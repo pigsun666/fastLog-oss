@@ -70,9 +70,13 @@ def main():
 
         run("icacls.exe", root, "/grant", "*S-1-5-19:(OI)(CI)RX")
         run("icacls.exe", state, "/grant", "*S-1-5-19:(OI)(CI)M")
-        run(tool, "install")
+
+        def service(action):
+            run("cmd.exe", "/d", "/c", r"scripts\service.bat", action)
+
+        service("install")
         try:
-            run(tool, "start")
+            service("start")
             for _ in range(40):
                 try:
                     with urllib.request.urlopen(
@@ -80,7 +84,7 @@ def main():
                     ) as r:
                         assert json.load(r)["status"] == "ok"
                     assert (instance / "config" / "config.yaml").exists()
-                    run(tool, "status")
+                    service("status")
                     print("WinSW started FastLog OSS with an isolated instance")
                     return
                 except OSError:
@@ -89,8 +93,20 @@ def main():
                 print(path.name, path.read_text(errors="replace")[-1500:])
             raise RuntimeError("Timed out waiting for FastLog OSS under WinSW")
         finally:
-            run(tool, "stop", check=False)
-            run(tool, "uninstall")
+            service("stop")
+            service("uninstall")
+            # SCM may report Stopped just before the final executable handle closes.
+            for binary in (root / ".venv" / "Scripts" / "python.exe", tool):
+                deadline = time.monotonic() + 15
+                while True:
+                    try:
+                        binary.rename(binary.with_suffix(".finished"))
+                        break
+                    except PermissionError:
+                        if time.monotonic() >= deadline:
+                            raise
+                        time.sleep(0.25)
+            print("WinSW and Python exited and released their files")
 
 
 if __name__ == "__main__":
