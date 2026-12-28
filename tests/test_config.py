@@ -261,7 +261,7 @@ def test_source_preview_link_guard_and_restore_evidence(cfg, tmp_path):
     folder = tmp_path / "logs"
     folder.mkdir()
     file = folder / "app.log"
-    file.write_text("example\n", encoding="utf-8")
+    file.write_bytes(b"example\n")
     source = {"id": "app-log", "name": "Test log", "host": "local", "path": str(folder)}
     info = submit(cfg, "test", kind="sources", item=source)
     assert info["content"] == "example\n" and not cfg.current()["sources"]

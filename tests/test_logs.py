@@ -61,13 +61,15 @@ def test_login_and_download_are_independent(site, tmp_path):
     assert get("export", keyword="line").content == b"line\n"
 
 
-def test_preview_empty_miss_budget_and_two_lines(site, tmp_path):
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_preview_empty_miss_budget_and_two_lines(site, tmp_path, eol):
     _, host, source, _ = site
     assert "目录为空" in logs.preview(source, host)["checks"][0]
     (tmp_path / "file.txt").touch()
     assert "没有匹配" in logs.preview(source, host)["checks"][0]
-    (tmp_path / "app.log").write_text("hidden\n第 1 行\n第 2 行\n", encoding="utf-8")
-    assert logs.preview(source, host)["content"] == "第 1 行\n第 2 行\n"
+    expected = f"第 1 行{eol}第 2 行{eol}"
+    (tmp_path / "app.log").write_bytes(("hidden" + eol + expected).encode("utf-8"))
+    assert logs.preview(source, host)["content"] == expected
     for i in range(110):
         (tmp_path / f"{i}.txt").touch()
     page = logs.preview({**source, "pattern": "*.nothing"}, host)
