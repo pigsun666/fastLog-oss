@@ -62,7 +62,7 @@ def keep_rules(a):
 
 
 @contextmanager
-def _archive(package, ext):
+def _archive(package, ext, *, site=True):
     ext = ext.lower().lstrip(".")
     if ext not in ("zip", "tar.gz"):
         raise ValueError("站点仅支持 ZIP 或 TAR.GZ")
@@ -119,7 +119,7 @@ def _archive(package, ext):
                 for p in files
                 if PurePosixPath(p).name == "index.html"
             )
-            if not roots:
+            if site and not roots:
                 raise ValueError("未找到站点入口 index.html")
             yield roots, files, archive.open if is_zip else archive.extractfile
     except (zipfile.BadZipFile, tarfile.TarError, EOFError, NotImplementedError) as exc:
@@ -161,3 +161,56 @@ def site_files(a, package, entry, dest=None):
             if output.stat().st_size != size:
                 raise ValueError("解压后文件长度不匹配")
         return selected_files
+
+
+@contextmanager
+def python_archive(a, package):
+    """Select a Python source root without weakening the shared archive policy."""
+    ext = "tar.gz" if str(package).lower().endswith(".tar.gz") else "zip"
+    delivery = a["delivery"]
+    with _archive(package, ext, site=False) as (_, files, reader):
+        for name in files:
+            parts = name.casefold().split("/")
+            if (
+                set(parts)
+                & {
+                    ".venv",
+                    "venv",
+                    ".git",
+                    ".hg",
+                    ".svn",
+                    "__pycache__",
+                    ".pytest_cache",
+                    ".ssh",
+                    ".aws",
+                    ".pypirc",
+                    ".netrc",
+                    "id_rsa",
+                    "id_ed25519",
+                }
+                or any(
+                    x == ".env"
+                    or x.startswith(".env.")
+                    and x not in {".env.example", ".env.sample"}
+                    for x in parts
+                )
+                or name.lower().endswith((".key", ".pem", ".p12", ".pyc"))
+            ):
+                raise ValueError("源码包包含环境、凭据或缓存文件，请移除后重新打包")
+        directory = relative(delivery.get("project_dir", "."), root=True)
+        prefix = "" if directory == "." else directory + "/"
+        lock = delivery["dependencies"]["lock"]
+        if not prefix and lock not in files:
+            roots = {n.split("/")[0] for n in files if "/" in n}
+            if len(roots) == 1 and all("/" in n for n in files):
+                prefix = roots.pop() + "/"
+        selected = {
+            name[len(prefix) :]: item
+            for name, item in files.items()
+            if name.startswith(prefix)
+        }
+        if not selected or not any(n.endswith(".py") for n in selected):
+            raise ValueError("源码包没有 Python 源文件，请检查项目子目录")
+        if lock not in selected:
+            raise ValueError("缺少依赖锁清单 " + lock + "，请核对项目子目录")
+        yield selected, reader

@@ -9,13 +9,22 @@ import zipfile
 from pathlib import Path
 
 from . import engine
-from .engine_archive import MAX_ENTRIES, MAX_SUPPLIED
+from .engine_archive import MAX_ENTRIES, MAX_SUPPLIED, python_archive
 from .engine_io import BLOCK, digest
 from .schema import filename
 from .storage import now, read_json, uid, write_json
 
 
+def kind(a):
+    return {"python": "python_source", "site": "site"}.get(a["mode"], "jar")
+
+
 def check_name(a, name):
+    if a["mode"] == "python":
+        filename(name, "tar.gz" if name.lower().endswith(".tar.gz") else "zip")
+        return
+    if a["mode"] in ("compose", "docker"):
+        raise ValueError("容器应用不支持上传文件")
     filename(name, a["ext"] if a["mode"] == "site" else "jar")
     if a["matched"] == "exact":
         match = name == a["filename"]
@@ -119,7 +128,7 @@ class Packages:
         folder = self.root / ident
         folder.mkdir(mode=0o700)
         try:
-            path = folder / a["filename"]
+            path = folder / (name if a["mode"] == "python" else a["filename"])
             sha = hashlib.sha256()
             size = 0
             with path.open("xb") as out:
@@ -136,6 +145,9 @@ class Packages:
                 entries = engine.inspect_archive(path, a["ext"])
                 if a["rootMode"] == "fixed" and a["entry"] not in entries:
                     raise ValueError("指定入口不存在")
+            elif a["mode"] == "python":
+                with python_archive(a, path):
+                    pass
             else:
                 jar(path)
             version = re.search(
@@ -148,6 +160,7 @@ class Packages:
                 app=a["id"],
                 name=name,
                 stored=path.name,
+                kind=kind(a),
                 sha=sha.hexdigest(),
                 size=size,
                 stamp=now(),
@@ -174,7 +187,7 @@ class Packages:
             or fingerprint(path) != record["sha"]
         ):
             raise ValueError("制品已变化或超出上限，请重新上传")
-        if (a["mode"] == "site") != bool(record["entries"]):
+        if kind(a) != record.get("kind", "site" if record["entries"] else "jar"):
             raise ValueError("制品不适用于当前应用模式")
         return record, path
 

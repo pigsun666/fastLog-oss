@@ -18,6 +18,7 @@ import {
   loader,
   S,
   admin,
+  hasOutput,
   sourceHost,
   localLabel,
   size,
@@ -31,6 +32,7 @@ import {
   go,
 } from './common.js';
 
+import { streams, sourceChoices, streamReader } from './output.js';
 const encodings = ['UTF-8', 'UTF-8-SIG', 'GBK', 'GB2312'];
 let timer, controller, searchController, work;
 const canDownload = () => admin() || S.viewer_download;
@@ -51,6 +53,16 @@ export async function loadWorkspace(id) {
     work = {};
     render(true);
     return monitor(work);
+  }
+  const desired = id || S.log;
+  const stream =
+    streams().find((a) => 'output:' + a.id === desired) ||
+    (!S.sources.length ? streams()[0] : null);
+  if (stream) {
+    S.log = 'output:' + stream.id;
+    work = { output: streamReader(stream, controller.signal) };
+    render(true);
+    return work.output.refresh();
   }
   const src = S.sources.find((x) => x.id === (id || S.log)) || S.sources[0];
   S.log = src?.id;
@@ -181,13 +193,19 @@ async function tail(w) {
   }
 }
 const fileChoices = (w) =>
-  w.files.map((r) => [r.file, r.file + ' · ' + size(r.size) + (r.log_time ? ' · ' + r.log_time : '')]);
+  w.files.map((r) => [
+    r.file,
+    r.file + ' · ' + size(r.size) + (r.log_time ? ' · ' + r.log_time : ''),
+  ]);
 const fileCount = (w) => '日志文件 · ' + w.files.length + (w.more != null ? ' +' : '');
 const moreResults = (w) =>
   w.more != null
-    ? note('已扫描 ' + esc(w.scanned) + ' 个目录项，结果不完整。 ' + B('moreFiles', '继续加载', 'link'))
+    ? note(
+        '已扫描 ' + esc(w.scanned) + ' 个目录项，结果不完整。 ' + B('moreFiles', '继续加载', 'link')
+      )
     : '';
 function logs(w) {
+  if (w.output) return w.output.html();
   const add = admin() ? B('addSource', '新增来源', '', 'plus') : '';
   if (!w.source)
     return `<main class="workspace">${head(
@@ -201,15 +219,11 @@ function logs(w) {
   return `<main class="workspace reading">
  ${head('日志查看', esc(w.source.name), B('refreshLogs', '刷新列表', '', 'reset') + add)}
  <section class="card pad logTools"><div class="logSelectors">
+ ${field('日志来源', select('source', sourceChoices(), w.source.id))}
  ${field(
-   '日志来源',
-   select(
-     'source',
-     S.sources.map((s) => [s.id, s.name]),
-     w.source.id
-   )
+   fileCount(w),
+   select('fileSelect', fileOptions, w.file, !w.files.length ? 'disabled' : '')
  )}
- ${field(fileCount(w), select('fileSelect', fileOptions, w.file, !w.files.length ? 'disabled' : ''))}
  ${field('编码', select('encoding', encodings, w.encoding))}
  ${field('尾部行数', select('tailLines', [100, 500, 1000, 2000], w.lines))}
  </div>
@@ -302,7 +316,9 @@ function matchList(w) {
     f ? esc(f.file) + ' · ' + size(s.offset) : ''
   }</small></div>
  <div class="tools">${
-   s.finished ? '' : B(s.running ? 'cancelSearch' : 'resume', s.running ? '暂停' : '继续搜索', 'soft')
+   s.finished
+     ? ''
+     : B(s.running ? 'cancelSearch' : 'resume', s.running ? '暂停' : '继续搜索', 'soft')
  }${xbtn('closeSearch', '关闭结果')}</div></div>
  <div class="hitList">${
    s.hits
@@ -320,7 +336,9 @@ async function search(w, mode) {
   if (mode !== 'resume') {
     const opts = mode === 'locate' ? { at: formValue('at') } : conditions();
     if (!(opts.at || opts.keyword || opts.start || opts.end))
-      throw new Error(mode === 'locate' ? '请输入 HH:MM:SS 格式的时间。' : '请输入关键词或时间范围。');
+      throw new Error(
+        mode === 'locate' ? '请输入 HH:MM:SS 格式的时间。' : '请输入关键词或时间范围。'
+      );
     searchController?.abort();
     w.search = {
       files: formValue('scope') === 'all' ? [...w.files] : [{ file: w.file }],
@@ -400,6 +418,7 @@ document.addEventListener('submit', (e) => {
 });
 export function workspaceValue(k, v) {
   if (k === 'source') return go('logs', v);
+  if (k.startsWith('output.')) return work.output.change(k.slice(7), v);
   if (k === 'fileSelect') return chooseFile(work, v);
   if (k === 'encoding' || k === 'tailLines') {
     work[k === 'encoding' ? k : 'lines'] = v;
@@ -409,6 +428,10 @@ export function workspaceValue(k, v) {
 export async function workspaceAction(k, id) {
   const w = work;
   switch (k) {
+    case 'refreshOutput':
+      return w.output.refresh();
+    case 'pauseOutput':
+      return w.output.pause();
     case 'refreshLogs':
       return go('logs', S.log);
     case 'moreFiles':
@@ -449,6 +472,8 @@ export async function workspaceAction(k, id) {
       if (!f.keyword && !f.start && !f.end) throw new Error('请先输入关键词或时间范围。');
       return download(query('/api/export', { ...fileParams(w), ...f }));
     }
+    case 'showOutput':
+      return go('logs', 'output:' + id);
     case 'refreshMonitor':
       return go('monitor');
   }
@@ -474,8 +499,18 @@ function metrics(m) {
     )}</small>${trend}</section>`;
   const amount = (available, total) =>
     total == null ? '暂不可用' : size(available) + ' 可用 / ' + size(total);
-  return `<div class="metrics">${stat('CPU 使用率', r.cpu_percent, '', monitorChart(history, 'cpu'))}
- ${stat('内存使用率', mem?.percent, amount(mem?.available, mem?.total), monitorChart(history, 'memory'))}
+  return `<div class="metrics">${stat(
+    'CPU 使用率',
+    r.cpu_percent,
+    '',
+    monitorChart(history, 'cpu')
+  )}
+ ${stat(
+   '内存使用率',
+   mem?.percent,
+   amount(mem?.available, mem?.total),
+   monitorChart(history, 'memory')
+ )}
  ${(r.disks || [])
    .map((d) =>
      stat(
@@ -514,7 +549,8 @@ function monitorViews(m) {
      .map((s) => {
        const a = S.apps.find((x) => x.id === s.id);
        const title =
-         esc(s.name) + (a ? ' · ' + esc(sourceHost(a.host).name) : s.host ? ' · ' + esc(s.host) : '');
+         esc(s.name) +
+         (a ? ' · ' + esc(sourceHost(a.host).name) : s.host ? ' · ' + esc(s.host) : '');
        const pre = `<div><b>${title}</b><small>${esc(stamp(s.sampled_at))}</small></div>`;
        return `<div class="watchItem">${pre}
  <div><small>服务状态</small>${badge(
@@ -527,7 +563,9 @@ function monitorViews(m) {
  <div><small>实测版本</small>${esc(s.version || '未知')}</div>
  <div class="tools">${
    a?.logs?.length ? B('log:' + (a.defaultSource || a.logs[0]), '日志', 'link', 'logs') : ''
- }${a ? B('open:' + a.id, '控制台', 'link', 'release') : ''}</div></div>`;
+ }${a && admin() && hasOutput(a) ? B('showOutput:' + a.id, '运行日志', 'link', 'terminal') : ''}${
+         a && admin() ? B('open:' + a.id, '控制台', 'link', 'release') : ''
+       }</div></div>`;
      })
      .join('') || '<div class="empty">没有启用持续监控的应用</div>'
  }
@@ -564,7 +602,8 @@ export function workspace() {
   return `<main class="workspace">${head(
     '运维监控',
     '资源、服务与应用探测结果每 30 秒刷新。',
-    B('refreshMonitor', '刷新', '', 'reset') + (admin() ? B('nav:checks', '监控设置', '', 'config') : '')
+    B('refreshMonitor', '刷新', '', 'reset') +
+      (admin() ? B('nav:checks', '监控设置', '', 'config') : '')
   )}
  <div id="error" class="error" role="alert"></div><div id="monitor">${loader(
    '正在获取监控采样…'

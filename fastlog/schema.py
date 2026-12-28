@@ -34,6 +34,8 @@ class Model(BaseModel):
 
 
 class Settings(Model):
+    python_index: str = ""
+    docker: StrictBool = False
     listen: str = "127.0.0.1"
     port: Port = 18088
     session_minutes: int = Field(default=480, ge=5, le=43200)
@@ -54,6 +56,7 @@ class Credential(Model):
 
 
 class Host(Model):
+    docker: StrictBool = False
     id: ID
     name: Name
     os: Literal["Linux"] = "Linux"
@@ -81,13 +84,64 @@ class Keep(Model):
     must: StrictBool = False
 
 
+class Dependencies(Model):
+    strategy: Literal["pip_locked", "uv_export", "stdlib"] = "pip_locked"
+    lock: str = "requirements.lock"
+    source: Literal["pypi", "offline", "wheelhouse"] = "offline"
+    wheel_dir: str = ""
+
+
+class PythonSource(Model):
+    kind: Literal["python_source"]
+    root: str
+    project_dir: str = "."
+    python: str
+    keep: int = Field(default=2, ge=2, le=100)
+    dependencies: Dependencies = Dependencies()
+
+
+class Image(Model):
+    kind: Literal["image"]
+    repository: str = ""
+    platform: str = "linux/amd64"
+
+
+class PythonRuntime(Model):
+    kind: Literal["systemd", "shell"]
+    unit: str = ""
+    scripts: str = ""
+
+
+class ComposeRuntime(Model):
+    kind: Literal["compose"]
+    project: str
+    directory: str
+    files: list[str] = Field(default=["compose.yaml"], min_length=1, max_length=12)
+    managed_override: str = "compose.fastlog.yaml"
+    env_file: str = ""
+    profiles: list[str] = Field(default=[], max_length=24)
+    service: str
+
+
+class DockerRuntime(Model):
+    kind: Literal["docker"]
+    container: str
+
+
 class Application(Model):
+    delivery: PythonSource | Image | None = Field(default=None, discriminator="kind")
+    runtime: PythonRuntime | ComposeRuntime | DockerRuntime | None = Field(
+        default=None, discriminator="kind"
+    )
+
     id: ID
     name: Name
     host: ID
     account: Name = LOCAL
     env: Literal["测试", "预发", "生产"] = "测试"
-    mode: Literal["none", "site", "shell", "win", "systemd"] = "none"
+    mode: Literal[
+        "none", "site", "shell", "win", "systemd", "python", "compose", "docker"
+    ] = "none"
     publish: StrictBool = False
     control: StrictBool = False
     monitor: StrictBool = False
@@ -121,7 +175,7 @@ class Application(Model):
 
 
 class Document(Model):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     feature: StrictBool = False
     manual: StrictBool = False
     monitor: StrictBool = True
@@ -198,8 +252,106 @@ def filename(name, ext, pattern=False):
         raise ValueError("制品后缀必须为 ." + ext)
 
 
+V2 = {"python", "compose", "docker"}
+
+
+def requires_v2(doc):
+    return (
+        doc.get("settings", {}).get("docker")
+        or doc.get("settings", {}).get("python_index")
+        or any(h.get("docker") for h in doc.get("hosts", []))
+        or any(a.get("mode") in V2 for a in doc.get("apps", []))
+    )
+
+
+def modern(a, h, store):
+    m = a["mode"]
+    if h["os"] not in ("Linux", "macOS"):
+        raise ValueError("请选择 Linux 目标，或使用 macOS 本机脚本与 Docker Desktop")
+    d = a.get("delivery") or {}
+    r = a.get("runtime") or {}
+    if a["publish"] and (a["probe"] != "http" or a["timeout"] < 5):
+        raise ValueError("请设置 HTTP 就绪检查及至少 5 秒的超时")
+    if a["probe"] == "http":
+        monitor._path(a["health"])
+    if a["version"]:
+        monitor._path(a["version"])
+    a["unit"] = ""
+    if m == "python":
+        if d.get("kind") != "python_source" or r.get("kind") not in {
+            "systemd",
+            "shell",
+        }:
+            raise ValueError("请指定 Python 源码包和服务管理方式")
+        a["path"] = d["root"]
+        path_check(d["python"], h, store)
+        relative(d["project_dir"], root=True)
+        dep = d["dependencies"]
+        if relative(dep["lock"]) != dep["lock"]:
+            raise ValueError("请输入规范的依赖清单相对路径")
+        if dep["source"] == "wheelhouse":
+            path_check(dep["wheel_dir"], h, store)
+        else:
+            dep["wheel_dir"] = ""
+        if r["kind"] == "systemd":
+            if h["transport"] == "local" and not systemd():
+                raise ValueError("本机没有运行 systemd，请选择已有脚本")
+            a["unit"] = r["unit"]
+            if unit(a).casefold() in {
+                "fastlog.service",
+                "fastlogoss.service",
+                "fastlog-oss.service",
+            }:
+                raise ValueError("不能更新 FastLog 自身")
+            r["scripts"] = ""
+        else:
+            path_check(r["scripts"], h, store)
+            r["unit"] = ""
+            a["sudo"] = False
+    elif m == "compose":
+        if r.get("kind") != "compose" or d.get("kind") != "image":
+            raise ValueError("请指定 Compose 项目和镜像仓库")
+        a["path"] = r["directory"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", r["project"]) or any(
+            not re.fullmatch(r"[A-Za-z0-9_][a-zA-Z0-9_.-]*", s)
+            for s in [r["service"], *r["profiles"]]
+        ):
+            raise ValueError("请核对项目、服务名称与 profiles")
+        files = [*r["files"], r["managed_override"]]
+        if r["env_file"]:
+            files.append(r["env_file"])
+        if len({relative(f) for f in files}) != len(files) or any(
+            relative(f) != f or f.startswith("-") for f in files
+        ):
+            raise ValueError("配置文件、环境文件和覆盖文件需为不同的项目内相对路径")
+        if (
+            (a["publish"] or d["repository"])
+            and not re.fullmatch(
+                r"[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?(?:/[a-z0-9][a-z0-9._-]*)*",
+                d["repository"],
+            )
+            or not re.fullmatch(r"linux/[a-z0-9_]+(?:/v[0-9]+)?", d["platform"])
+        ):
+            raise ValueError("请填写固定仓库和 Linux 镜像平台，不含标签或凭据")
+    else:
+        if (
+            r.get("kind") != "docker"
+            or d
+            or a["publish"]
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", r["container"])
+        ):
+            raise ValueError("独立容器仅支持日志与启停，请指定完整容器名并关闭发布")
+        a["path"] = ""
+        return None
+    return path_check(a["path"], h, store)
+
+
 def validate_app(a, h, store):
     m = a["mode"]
+    if m in V2:
+        return modern(a, h, store)
+    if a.get("delivery") or a.get("runtime"):
+        raise ValueError("当前应用类型不允许新的交付或运行设置")
     allowed = {
         "Linux": {"site", "shell", "systemd"},
         "macOS": {"site", "shell"},
@@ -259,7 +411,7 @@ def validate_app(a, h, store):
 
 def normalize(document, store):
     try:
-        d = Document.model_validate(document).model_dump()
+        d = Document.model_validate(document).model_dump(exclude_none=True)
     except ValidationError as exc:
         err = exc.errors(include_input=False)[0]
         raise ValueError(
@@ -268,6 +420,19 @@ def normalize(document, store):
             + " · "
             + err["msg"][:140]
         ) from None
+    if d["schema_version"] == 1:
+        if requires_v2(d):
+            raise ValueError("新交付方式需要 schema_version: 2")
+        d["settings"].pop("docker")
+        d["settings"].pop("python_index")
+        for h in d["hosts"]:
+            h.pop("docker")
+    index = d["settings"].get("python_index")
+    if index and not re.fullmatch(
+        r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~-]+)*/?",
+        index,
+    ):
+        raise ValueError("包源需为 HTTPS 地址，不含账号、口令、查询参数或片段")
     try:
         ipaddress.ip_address(d["settings"]["listen"])
     except ValueError:
@@ -305,6 +470,7 @@ def normalize(document, store):
     all_hosts = {h["id"]: h for h in [local(), *d["hosts"]]}
     sources = {x["id"] for x in d["sources"]}
     targets = []
+    units = set()
     for item in d["sources"] + d["apps"]:
         h = all_hosts.get(item["host"])
         if not h or item["account"] not in h["accounts"]:
@@ -323,12 +489,46 @@ def normalize(document, store):
         if item["logs"] and not item["defaultSource"]:
             item["defaultSource"] = item["logs"][0]
         path = validate_app(item, h, store)
+        key = (h["ip"].lower(), h["port"])
+        mode = item["mode"]
+        identity = ""
+        if mode == "docker":
+            identity = "docker/" + item["runtime"]["container"]
+        elif mode == "compose":
+            identity = (
+                "compose/"
+                + item["runtime"]["project"]
+                + "/"
+                + item["runtime"]["service"]
+            )
+        elif mode in {"systemd", "python"}:
+            identity = (
+                "unit/" + item["unit"]
+                if item["unit"]
+                else "shell/" + item["runtime"]["scripts"]
+            )
+        if identity:
+            if (key, identity) in units:
+                raise ValueError("同一主机的运行目标不能重复登记")
+            units.add((key, identity))
         if path:
-            key = (h["ip"].lower(), h["port"])
-            for prev, addr, name in targets:
+            for prev, addr, other in targets:
+                if mode == "compose" and other["mode"] == "compose" and key == addr:
+                    r, old = item["runtime"], other["runtime"]
+                    if r["project"] == old["project"] or path == prev:
+                        if (
+                            d["schema_version"] == 2
+                            and item["account"] == other["account"]
+                            and all(r[k] == old[k] for k in r if k != "service")
+                        ):
+                            continue
+                        raise ValueError(
+                            "同一 Compose 项目必须使用相同的账号和配置文件"
+                        )
+
                 if key == addr and (
                     path.is_relative_to(prev) or prev.is_relative_to(path)
                 ):
-                    raise ValueError("部署目标与已有应用重叠 · " + name)
-            targets.append((path, key, item["name"]))
+                    raise ValueError("部署目标与已有应用重叠 · " + other["name"])
+            targets.append((path, key, item))
     return d

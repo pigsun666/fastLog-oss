@@ -1,0 +1,15 @@
+[Unit]
+Description=FastLog OSS Python orders example
+After=network.target
+
+[Service]
+Type=simple
+User=orders
+Group=orders
+ExecStart=/srv/orders/bin/run
+Restart=no
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

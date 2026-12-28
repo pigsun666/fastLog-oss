@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, logs, monitor
+from . import __version__, delivery, logs, monitor
 from .auth import Sessions
 from .config import Config
 from .releases import Releases, safe
@@ -133,6 +133,8 @@ def create_app(home=None, *, sample=False):
                 a["current"], a["needs"] = queue.summary(
                     a, lookup(data["hosts"], a["host"])
                 )
+                if a["mode"] in ("python", "compose"):
+                    queue.stages.summary(a, lookup(data["hosts"], a["host"]))
             return {**data, **identity(role)}
 
     @app.post("/api/config")
@@ -148,7 +150,30 @@ def create_app(home=None, *, sample=False):
         data = cfg.current()
         a = lookup(data["apps"], app)
         h = lookup(data["hosts"], a["host"])
-        return monitor._service(a, h)
+        if a["mode"] in {"compose", "docker"}:
+            delivery.require_docker(data, h)
+        r = monitor._service(a, h)
+        return {**r, "healthText": r["health"]}
+
+    @app.get("/api/output")
+    def output(app: str, tail: int = 200, since: int = 3600, role=admin):
+        data = cfg.current()
+        a = lookup(data["apps"], app)
+        h = lookup(data["hosts"], a["host"])
+        if a["mode"] in {"docker", "compose"}:
+            delivery.require_docker(data, h)
+        text = delivery.output(a, h, tail, since)
+        return {"text": "\n".join(safe(line) for line in text.splitlines()[-tail:])}
+
+    @app.post("/api/versions")
+    def versions(request: Request, data: dict, role=admin):
+        from .versions import clean
+
+        return clean(queue, data, sessions.actor(request))
+
+    @app.post("/api/discard")
+    def discard(request: Request, data: dict, role=admin):
+        return queue.stages.discard(data, sessions.actor(request))
 
     @app.get("/api/packages")
     def packages(app: str, role=admin):

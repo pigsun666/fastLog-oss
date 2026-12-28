@@ -14,6 +14,9 @@ import {
   rows,
   env,
   mname,
+  staged,
+  managed,
+  hasOutput,
   mark,
   current,
   busy,
@@ -42,6 +45,7 @@ import {
   render,
   go,
 } from './common.js';
+import { progress, expectedVersion, stagedPicker, review, resultActions } from './rollout.js';
 const packages = (a) => S.pkgs[a.id] || [],
   chosen = (a) => packages(a).find((x) => x.id === S.pkg);
 function releaseRail() {
@@ -86,14 +90,18 @@ export function railList() {
 // Display labels are distinct from server-side task action and state codes.
 const actions = {
   publish: '发布制品',
+  prepare: '准备候选',
+  switch: '正式切换',
+  rollback: '退回上一版',
   restore: '恢复历史备份',
   start: '启动',
   stop: '停止',
   restart: '重启',
 };
 const status = (r) =>
-  ({ running: '执行中', success: '执行成功', failed: '执行失败', interrupted: '执行中断' }[r.status] ||
-  '未知');
+  ({ running: '执行中', success: '执行成功', failed: '执行失败', interrupted: '执行中断' }[
+    r.status
+  ] || '未知');
 const outcomes = {
   unchanged: '线上文件未替换',
   restored: '已恢复原状态',
@@ -107,14 +115,20 @@ function statusData(a) {
   const svc =
     a.mode === 'site' || a.mode === 'none' ? '不适用' : unknown ? '未配置' : serviceLabel(s?.state);
   return [
-    ['上次成功发布', a.current || '暂无记录'],
+    [staged(a) ? '当前登记版本' : '上次成功发布', a.current || '暂无记录'],
     ['实测运行版本', s?.version || '未知'],
     ['服务状态', a.needs ? '待核实' : svc],
-    ['应用健康', a.needs ? '待核实' : s?.health || (!a.monitor || !S.monitor ? '未监控' : '等待采样')],
+    [
+      '应用健康',
+      a.needs
+        ? '待核实'
+        : s?.healthText || s?.health || (!a.monitor || !S.monitor ? '未监控' : '等待采样'),
+    ],
   ];
 }
 function controls(a) {
-  if (!S.manual || !a.control || a.needs || ['site', 'none'].includes(a.mode)) return '';
+  if (!S.manual || !a.control || a.needs || a.candidate || ['site', 'none'].includes(a.mode))
+    return '';
   const commands = ['start', 'stop', 'restart'].filter(
     (op) => a.mode !== 'shell' || (a.scripts && a[op + 'Script'])
   );
@@ -163,7 +177,15 @@ export function release() {
    esc(a.name) + ' ' + env(a),
    esc([sourceHost(a.host).name, mname(a), actor(a)].join('  /  ')),
    B('history', '发布历史', '', 'history') +
-     B('openLogs', '查看日志', '', 'logs') +
+     (hasOutput(a)
+       ? B(
+           'serviceOutput',
+           a.mode === 'compose' || a.mode === 'docker' ? '容器日志' : '服务日志',
+           '',
+           'terminal'
+         )
+       : '') +
+     (a.logs.length || !hasOutput(a) ? B('openLogs', '查看日志', '', 'logs') : '') +
      B('extra:' + a.id, '', 'icon', 'more', 'aria-label="应用操作"')
  )}
 
@@ -174,8 +196,16 @@ export function release() {
    'link',
    'reset'
  )}<span class="sub" id="lastProbe">${
-    S.remote[a.id]?.sampled_at ? '采样于 ' + esc(stamp(S.remote[a.id]?.sampled_at)) : '未获得最新状态'
-  }</span></div><div class="tools">${controls(a)}</div></div>
+    S.remote[a.id]?.sampled_at
+      ? '采样于 ' + esc(stamp(S.remote[a.id]?.sampled_at))
+      : '未获得最新状态'
+  }</span></div><div class="tools">
+ ${
+   a.mode === 'python' && S.feature && a.publish
+     ? B('cleanVersions', '清理旧版本', 'link', 'trash', allowed(a) ? '' : 'disabled')
+     : ''
+ }
+ ${controls(a)}</div></div>
  ${
    S.activeTask && S.run?.id !== S.activeTask
      ? note('有任务正在执行。' + B('task:' + S.activeTask, '查看任务', 'link'), 'warn')
@@ -187,7 +217,7 @@ export function release() {
      : ''
  }
  ${
-   !a.publish || !S.feature
+   (!a.publish || !S.feature) && a.mode !== 'docker'
      ? note(
          (S.feature ? '此应用尚未开启发布，' : '当前已关闭业务发布，') +
            B(S.feature ? 'edit:' + a.id : 'nav:system', '前往配置', 'link'),
@@ -195,27 +225,30 @@ export function release() {
        )
      : ''
  }
- <div class="progressHead">${['选择制品', '预检与确认', '执行与结果']
-   .map((v, i) => {
-     let n = view === 'pick' || view === 'loading' ? 0 : view === 'task' ? 2 : 1;
-     return `<div class="${i === n ? 'now' : i < n ? 'done' : ''}"><i>${
-       i < n ? ic('check', 14) : i + 1
-     }</i>${v}</div>`;
-   })
-   .join('<span></span>')}</div>
+ ${progress(a, view)}
 
- ${S.releaseError ? note(esc(S.releaseError) + ' ' + B('backPick', '重新加载', 'link'), 'danger') : ''}
+ ${
+   S.releaseError
+     ? note(esc(S.releaseError) + ' ' + B('backPick', '重新加载', 'link'), 'danger')
+     : ''
+ }
  ${
    view === 'loading'
      ? loader('正在获取制品和任务记录…')
      : view === 'task' && S.run
      ? taskView(a, S.run)
      : view === 'plan' && S.plan
-     ? planView(a)
+     ? staged(a)
+       ? review(a, S.plan)
+       : planView(a)
      : view === 'checking'
      ? `<div class="card pad">${loader('正在核对制品、目标状态及恢复条件…')}</div>`
      : a.publish && S.feature
-     ? pickView(a)
+     ? staged(a)
+       ? stagedPicker(a, a.mode === 'python' ? pickView(a) : '', allowed(a) ? '' : 'disabled')
+       : pickView(a)
+     : a.mode === 'docker'
+     ? note('已绑定单个容器。可查看容器日志和运行状态。启停取决于全局和应用权限。')
      : ''
  }
  <div id="error" class="error" role="alert"></div></main></div>`;
@@ -227,8 +260,10 @@ function pickView(a) {
   let disabled = allowed(a) ? '' : 'disabled',
     p = chosen(a),
     list = packages(a).filter((x) => x.published === (S.subtab === 'published'));
-  return `<section class="card pick"><div class="bar"><h2>选择发布制品</h2><span class="sub">支持 ${esc(
-    a.matched === 'wild' ? a.pattern : a.filename
+  return `<section class="card pick"><div class="bar"><h2>${
+    a.mode === 'python' ? '选择 Python 源码包' : '选择发布制品'
+  }</h2><span class="sub">支持 ${esc(
+    a.mode === 'python' ? 'ZIP / TAR.GZ' : a.matched === 'wild' ? a.pattern : a.filename
   )}</span></div>
 
  <div class="drop" id="drop">${ic(
@@ -247,7 +282,9 @@ function pickView(a) {
    .map((k, i) =>
      B(
        'pkgTab:' + k,
-       (i ? '已发布制品' : '待发布制品') + ' ' + packages(a).filter((x) => x.published === !!i).length,
+       (i ? '已发布制品' : '待发布制品') +
+         ' ' +
+         packages(a).filter((x) => x.published === !!i).length,
        'textTab ' + (S.subtab === k ? 'sel' : '')
      )
    )
@@ -281,9 +318,14 @@ function pickView(a) {
      ? field('选择站点入口目录', select('entry', p.entries, S.entry))
      : ''
  }
- <div class="pickFoot"><span class="sub">存档名 · ${esc(a.filename)}</span>${prim(
+ ${p && a.mode === 'python' ? expectedVersion(a) : ''}
+ <div class="pickFoot"><span class="sub">${
+   a.mode === 'python'
+     ? '独立环境 · ' + esc(a.delivery.dependencies.lock)
+     : '存档名 · ' + esc(a.filename)
+ }</span>${prim(
     'preview',
-    '预检并预览',
+    a.mode === 'python' ? '发布预检' : '预检并预览',
     p && !S.uploading ? disabled : 'disabled'
   )}</div></section>
  <p class="footnote">${ic(
@@ -294,10 +336,11 @@ function pickView(a) {
 function choose(a, id) {
   S.pkg = id || '';
   const p = chosen(a);
+  if (a.mode === 'python') S.expectedVersion = p?.version || '';
   S.entry = a.rootMode === 'fixed' ? a.entry : p?.entries?.[0] || '';
 }
 async function packageList(a) {
-  if (!a.publish || !S.feature) {
+  if (!a.publish || !S.feature || a.mode === 'compose' || a.candidate) {
     S.pkgs[a.id] = [];
     return;
   }
@@ -308,7 +351,8 @@ export async function addPkg(file) {
   if (!file || S.page !== 'release' || S.view !== 'pick' || S.uploading) return;
   const a = current(),
     seq = S.pageVersion;
-  if (!allowed(a)) throw new Error('当前不允许上传，请检查应用授权及任务状态。');
+  if (a.mode === 'compose' || a.candidate || !allowed(a))
+    throw new Error('当前不允许上传，请检查应用授权及任务状态。');
   if (file.size > S.settings.max_mb * 1048576) throw new Error('制品大小超过限制。');
   const data = new FormData();
   data.append('app', a.id);
@@ -341,6 +385,8 @@ export async function loadRelease() {
   const seq = S.pageVersion,
     a = current();
   if (!a) return;
+  S.expectedVersion = '';
+  S.image = '';
   try {
     if (S.activeTask) {
       const r = await api(taskPath(S.activeTask));
@@ -466,11 +512,15 @@ async function supply() {
   }
   return preview('', contents);
 }
-async function preview(backup = '', files = {}) {
+async function preview(backup = '', files = {}, action = 'prepare') {
   const a = current(),
     seq = S.pageVersion,
     entry = S.entry || '';
   if (!allowed(a)) throw new Error('当前不允许发布，请检查授权及任务状态。');
+  if (staged(a) && action === 'prepare') {
+    if (a.mode === 'compose' && !S.image.trim()) throw new Error('请填写镜像标签或摘要。');
+    if (a.version && !S.expectedVersion.trim()) throw new Error('请填写期望业务版本。');
+  }
   S.view = 'checking';
   S.plan = null;
   S.releaseError = '';
@@ -478,10 +528,24 @@ async function preview(backup = '', files = {}) {
   try {
     const result = await api('/api/preview', {
       app: a.id,
-      ...(backup ? { backup } : { package: S.pkg, entry, files }),
+      ...(staged(a)
+        ? {
+            action,
+            ...(action === 'prepare'
+              ? {
+                  version: S.expectedVersion.trim(),
+                  ...(a.mode === 'python' ? { package: S.pkg } : { image: S.image.trim() }),
+                }
+              : action === 'switch'
+              ? { candidate: a.candidate.id }
+              : {}),
+          }
+        : backup
+        ? { backup }
+        : { package: S.pkg, entry, files }),
     });
     if (seq !== S.pageVersion) return;
-    S.plan = { ...result, backup, entry, prod: '', ack: false };
+    S.plan = { ...result, ...(staged(a) ? { action } : {}), backup, entry, prod: '', ack: false };
     S.view = 'plan';
   } catch (e) {
     if (seq !== S.pageVersion) return;
@@ -495,7 +559,8 @@ async function execute() {
     q = S.plan;
   if (!q || q.missing?.length) return;
   if (q.expires * 1000 < Date.now()) throw new Error('计划已过期，请返回制品列表重新预检。');
-  if (a.env === '生产' && q.prod !== a.id) throw new Error('请输入正确的生产应用 ID。');
+  if (a.env === '生产' && q.action !== 'prepare' && q.prod !== a.id)
+    throw new Error('请输入正确的生产应用 ID。');
   if (a.mode === 'shell' && !q.ack) throw new Error('请确认脚本恢复责任。');
   const r = await api('/api/execute', { plan: q.id, confirm: q.prod, ack: q.ack });
   await track(r);
@@ -507,17 +572,32 @@ function taskBody(r) {
   return `<div id="taskBody"><div class="terminal"><div class="termH">${ic(
     'terminal',
     16
-  )}任务输出<span>${Number.isFinite(seconds) ? seconds + ' 秒' : ''}</span></div><div class="termBody">${
+  )}任务输出<span>${
+    Number.isFinite(seconds) ? seconds + ' 秒' : ''
+  }</span></div><div class="termBody">${
     r.steps
       .map(
         (s) =>
-          `<div><time>${esc(stamp(s.at).split(' ').pop())}</time><span>${esc(s.message)}</span></div>`
+          `<div><time>${esc(stamp(s.at).split(' ').pop())}</time><span>${esc(
+            s.message
+          )}</span></div>`
       )
       .join('') || '<p>暂无任务输出</p>'
   }</div></div></div>`;
 }
 function taskResult(r) {
+  const settled = staged(r) && ['switch', 'rollback'].includes(r.action) && r.status !== 'running';
+  const finalVersion =
+    r.recovery === 'restored' ? r.priorVersion : r.status === 'success' ? r.version : null;
   return (
+    (settled && finalVersion
+      ? `<div class="versionPair"><div><small>切换前</small><b>${esc(
+          r.priorVersion || '未知'
+        )}</b></div>${ic('next', 22)}
+      <div><small>${r.recovery === 'restored' ? '已自动恢复' : '已验证交付版本'}</small><b>${esc(
+          finalVersion
+        )}</b></div></div>`
+      : '') +
     (r.detail ? note(esc(r.detail), r.status === 'success' ? 'good' : 'warn') : '') +
     rows([
       ['操作', actions[r.action]],
@@ -526,7 +606,8 @@ function taskResult(r) {
       ['主机', r.host],
       ['目标路径', r.target],
       ['制品', r.pkg || '—'],
-      ['发布版本', r.version || '—'],
+      ...(staged(r) && !settled ? [['原版本', r.priorVersion || '未知']] : []),
+      [r.action === 'prepare' ? '候选版本' : staged(r) ? '目标版本' : '发布版本', r.version || '—'],
       ['实测版本', r.observedVersion || '未知'],
       ['验证结果', r.health || '—'],
       ...(r.sha ? [['SHA-256', r.sha]] : []),
@@ -542,14 +623,16 @@ function taskView(a, r) {
   return `<section class="card task"><div class="bar"><h2>${actions[r.action]} · ${status(
     r
   )}</h2>${badge(r.id, r.status === 'success' ? 'green' : '')}</div>
- <div class="pad compact">${running ? loader('任务正在执行，离开此页面不会取消任务。') : ''}${taskResult(
-    r
-  )}</div>
+ <div class="pad compact">${
+   running ? loader('任务正在执行，离开此页面不会取消任务。') : ''
+ }${taskResult(r)}</div>
  <div class="formFoot">${B('history', '查看历史', 'plain', 'history')}<div class="tools">${
     running
       ? B('task:' + r.id, '刷新进度', '', 'reset')
       : a.needs
       ? B('resolve', '核实现场', 'primary', 'shield')
+      : managed(a)
+      ? resultActions(a, r)
       : B('backPick', '返回制品列表') + B('openLogs', '查看应用日志', 'primary', 'logs')
   }</div></div></section>`;
 }
@@ -584,7 +667,8 @@ async function track(r) {
       const update = await api(taskPath(r.id));
       if (mine === tracker && seq === S.pageVersion) await track(update);
     } catch (e) {
-      if (mine === tracker && seq === S.pageVersion) error('进度获取失败，请刷新进度。' + e.message);
+      if (mine === tracker && seq === S.pageVersion)
+        error('进度获取失败，请刷新进度。' + e.message);
     }
   }, 1200);
 }
@@ -672,7 +756,7 @@ function control(action) {
     rows([
       ['应用', a.name + ' · ' + a.env],
       ['主机', sourceHost(a.host).name],
-      ['目标', a.mode === 'shell' ? a[action + 'Script'] : a.unit],
+      ['目标', a.mode === 'shell' ? a[action + 'Script'] : actor(a)],
     ]) +
       note('此操作将独立' + actions[action] + '服务，可能影响在线业务，不会发布制品。', 'warn') +
       (a.env === '生产'
@@ -689,12 +773,61 @@ function control(action) {
     action !== 'start'
   );
 }
+async function cleanVersions(a) {
+  const seq = S.pageVersion;
+  if (!allowed(a)) throw new Error('已有任务执行中，或此应用未授权发布。');
+  const review = await api('/api/versions', { app: a.id });
+  if (seq !== S.pageVersion || current()?.id !== a.id) return;
+  const info = rows([
+    ['应用', a.name + ' · ' + a.env],
+    ['目标主机', sourceHost(a.host).name],
+    ['版本目录', a.delivery.root + '/releases'],
+    ['有效保留数', a.delivery.keep + ' 版，另保护仍被引用的版本'],
+    ['本次保护', review.protected.join('、') || '—'],
+    ['可清理空间', size(review.items.reduce((total, x) => total + x.bytes, 0))],
+  ]);
+  if (!review.items.length)
+    return modal(
+      '清理旧版本',
+      info + note('没有可清理的受管版本。', 'good'),
+      B('close', '完成', 'primary')
+    );
+  confirmBox(
+    '确认清理 ' + review.items.length + ' 个旧版本',
+    info +
+      rows(
+        review.items.map((x) => ['待移除', x.release + ' · ' + x.version + ' · ' + size(x.bytes)])
+      ) +
+      note(
+        '只删除上面列出的未引用版本目录及其中的独立虚拟环境。共享文件和其他项目保持不变，删除后不可恢复。',
+        'warn'
+      ) +
+      (a.env === '生产'
+        ? field('输入生产应用 ID 确认 · ' + esc(a.id), input('confirm', '', a.id))
+        : ''),
+    '确认清理',
+    async () => {
+      const confirm = formValue('confirm');
+      if (a.env === '生产' && confirm !== a.id) throw new Error('请输入正确的生产应用 ID。');
+      const result = await api('/api/versions', { app: a.id, plan: review.plan, confirm });
+      close();
+      toast('已清理 ' + result.count + ' 个旧版本');
+    },
+    true
+  );
+}
+
 export function releaseValue(k, v) {
   if (k === 'appPick') return go('release', v);
   if (k === 'pkg') {
     S.releaseError = '';
     choose(current(), v);
     return render();
+  }
+  if (k === 'release.version' || k === 'release.image') {
+    S[k === 'release.version' ? 'expectedVersion' : 'image'] = v;
+    if ($('#error')) $('#error').textContent = '';
+    return;
   }
   if (k === 'entry') {
     S.entry = v;
@@ -710,10 +843,15 @@ export function releaseValue(k, v) {
 export async function releaseAction(k, id) {
   const a = current();
   switch (k) {
+    case 'cleanVersions':
+      return cleanVersions(a);
     case 'localFile':
       $('#file').value = '';
-      $('#file').accept = a.mode === 'site' ? '.' + a.ext : '.jar';
+      $('#file').accept =
+        a.mode === 'python' ? '.zip,.tar.gz' : a.mode === 'site' ? '.' + a.ext : '.jar';
       return $('#file').click();
+    case 'serviceOutput':
+      return go('logs', 'output:' + a.id);
     case 'openLogs':
       if (!a.logs.length) return toast('请先在应用配置中关联日志来源。');
       return go('logs', a.defaultSource || a.logs[0]);
@@ -726,6 +864,27 @@ export async function releaseAction(k, id) {
       return go('release', a.id);
     case 'preview':
       return preview();
+    case 'continueCandidate':
+      return preview('', {}, 'switch');
+    case 'rollback':
+      return preview('', {}, 'rollback');
+    case 'discardCandidate':
+      return confirmBox(
+        '放弃候选版本',
+        rows([
+          ['应用', a.name],
+          ['候选版本', a.candidate.version],
+        ]) + note('放弃后不能继续切换此候选，当前运行版本不变。', 'warn'),
+        '确认放弃',
+        async () => {
+          await api('/api/discard', { app: a.id, candidate: a.candidate.id });
+          close();
+          await refresh();
+          go('release', a.id);
+          toast('候选版本已放弃');
+        },
+        true
+      );
     case 'supply':
       return supply();
     case 'execute':

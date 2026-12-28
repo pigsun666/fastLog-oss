@@ -52,6 +52,11 @@ class DeployError(RuntimeError):
 
 
 def target(a):
+    if a["mode"] == "compose":
+        r = a["runtime"]
+        return "compose:" + r["project"] + "/" + r["service"]
+    if a["mode"] == "docker":
+        return "docker:" + a["runtime"]["container"]
     if a["mode"] != "site" or not a.get("first"):
         return a.get("path", "")
     parent, leaf = a.get("parent", ""), a.get("leaf", "")

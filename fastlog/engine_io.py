@@ -32,12 +32,12 @@ def digest(stream):
     return sha.hexdigest()
 
 
-def _local(args, timeout):
+def _local(args, timeout, limit=CAPTURE, stdin=None):
     """Drain even verbose scripts without buffering unbounded stdout/stderr."""
     out = bytearray()
     process = subprocess.Popen(
         args,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         shell=False,
@@ -47,11 +47,17 @@ def _local(args, timeout):
     def drain():
         with process.stdout as pipe:
             while block := pipe.read1(16384):
-                out.extend(block[: CAPTURE - len(out)])
+                out.extend(block[: limit - len(out)])
 
     pump = threading.Thread(target=drain, daemon=True)
     pump.start()
     try:
+        if stdin is not None:
+            with process.stdin:
+                try:
+                    process.stdin.write(stdin)
+                except BrokenPipeError:
+                    pass
         process.wait(timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         process.kill()
@@ -62,7 +68,7 @@ def _local(args, timeout):
     return process.returncode, out.decode("utf-8", "replace")
 
 
-def _remote(client, args, timeout):
+def _remote(client, args, timeout, limit=CAPTURE, stdin=None):
     # Only prevalidated argv from fixed operations reach this function.
     transport = client.get_transport()
     if not transport or not transport.is_active():
@@ -71,13 +77,15 @@ def _remote(client, args, timeout):
         channel.settimeout(timeout)
         channel.set_combine_stderr(True)
         channel.exec_command(shlex.join(args))
+        if stdin is not None:
+            channel.sendall(stdin)
         channel.shutdown_write()
         until = time.monotonic() + timeout
         out = bytearray()
         while time.monotonic() < until:
             if channel.recv_ready():
                 block = channel.recv(16384)
-                out.extend(block[: CAPTURE - len(out)])
+                out.extend(block[: limit - len(out)])
             elif channel.exit_status_ready():
                 code = channel.recv_exit_status()
                 if code < 0:
@@ -121,11 +129,15 @@ class Endpoint(ExitStack):
             self._sftp.get_channel().settimeout(60)
         return self._sftp
 
-    def command(self, args, timeout=20):
+    def command(self, args, timeout=20, *, limit=CAPTURE, stdin=None):
+        if not 1 <= limit <= 16 * 1024**2 or (
+            stdin is not None and (not isinstance(stdin, bytes) or len(stdin) > 4096)
+        ):
+            raise ValueError("命令输入或输出超出限制")
         argv = [str(x) for x in args]
         if self.remote:
-            return _remote(self.client, argv, timeout)
-        return _local(argv, timeout)
+            return _remote(self.client, argv, timeout, limit, stdin)
+        return _local(argv, timeout, limit, stdin)
 
     def info(self, path):
         try:

@@ -14,6 +14,9 @@ import {
   rows,
   env,
   mname,
+  staged,
+  managed,
+  hasOutput,
   mark,
   appName,
   actor,
@@ -42,6 +45,21 @@ import {
   render,
   go,
 } from './common.js';
+import {
+  allowedHost,
+  managedDefaults,
+  updateManagedDefaults,
+  managedRule,
+  managedData,
+  permissions,
+  managedRuntime,
+  managedDelivery,
+  managedError,
+  discover,
+  bindService,
+  managedValue,
+} from './delivery.js';
+
 function suggested(id, mode, host, ext = 'zip') {
   const win = host === 'win',
     site = mode === 'site',
@@ -60,6 +78,7 @@ function suggested(id, mode, host, ext = 'zip') {
     filename: n + '.' + (site ? ext : 'jar'),
     port: site ? '80' : '8080',
     health: site ? '/' : '/health',
+    ...managedDefaults(id, mode, host),
   };
 }
 function systemd(h) {
@@ -97,7 +116,11 @@ function model() {
 }
 export function applications() {
   return (
-    head('应用', '管理应用的部署目标、日志来源和发布规则。', B('new', '新建应用', 'primary', 'plus')) +
+    head(
+      '应用',
+      '管理应用的部署目标、日志来源和发布规则。',
+      B('new', '新建应用', 'primary', 'plus')
+    ) +
     (!S.apps.length
       ? `<div class="intro"><div><strong>接入第一个应用</strong><p>可以管理已有服务或站点，也可以只接入日志和监控。</p>${B(
           'nav:sources',
@@ -105,6 +128,20 @@ export function applications() {
           'link'
         )}</div>${art()}</div>`
       : '') +
+    `<div class="quickStart">${
+      B(
+        'setup:python',
+        '<div><b>新建 Python 应用</b><small>源码归档 · 独立虚拟环境</small></div>' + ic('next'),
+        'tile',
+        'terminal'
+      ) +
+      B(
+        'setup:compose',
+        '<div><b>新建 Compose 应用</b><small>预构建镜像 · 单服务更新</small></div>' + ic('next'),
+        'tile',
+        'cube'
+      )
+    }</div>` +
     (S.draft
       ? `<div class="draftBar">${ic('edit')}<span>未完成的草稿 · ${esc(
           S.draft.name || '新建应用'
@@ -127,18 +164,22 @@ export function appRows() {
             a.needs
               ? badge('待核实', 'amber')
               : a.publish
-              ? esc(a.current || '尚未发布')
+              ? a.candidate
+                ? badge('候选已就绪', 'green')
+                : esc(a.current || '尚未发布')
               : badge('未启用')
           }</div><div class="tools rowActions">${B('edit:' + a.id, '编辑', 'link')}${B(
             'open:' + a.id,
-            '去发布',
+            a.mode === 'docker' ? '查看状态' : a.candidate ? '继续发布' : '去发布',
             'link'
           )}${B('extra:' + a.id, '', 'icon', 'more', 'aria-label="更多应用操作"')}</div></div>`
       )
       .join('') +
     (!filtered().length
       ? '<div class="empty">' +
-        (S.apps.length ? '没有找到匹配的应用，请调整搜索条件。' : '配置生效后，应用会显示在这里。') +
+        (S.apps.length
+          ? '没有找到匹配的应用，请调整搜索条件。'
+          : '配置生效后，应用会显示在这里。') +
         '</div>'
       : '')
   );
@@ -167,6 +208,8 @@ function startWizard(a, stage = 1, yes = false) {
   S.filter = '全部环境';
   S.w = Object.assign(model(), clone(a));
   delete S.w._stage;
+  delete S.w.candidate;
+  delete S.w.previous;
   S.stage = Math.max(1, Math.min(Number(stage) || 1, 5));
   S.cross = false;
   S.page = 'wizard';
@@ -204,6 +247,8 @@ function wizBody(a) {
   const L = (title, key, arr, note = '', cls = '') =>
     field(title, select('w.' + key, arr, a[key]), note, cls);
   const block = (t, c) => `<div class="formblock"><h3>${t}</h3>${c}</div>`;
+  if (managed(a) && S.stage === 2) return managedRuntime(a);
+  if (staged(a) && S.stage === 3) return managedDelivery(a);
   switch (S.stage) {
     case 1:
       return `<div class="fields">${F('应用名称 *', 'name', '例如 订单服务')}${F(
@@ -214,30 +259,36 @@ function wizBody(a) {
         '',
         a.editing ? 'disabled' : 'maxlength="48"'
       )}</div>
- <div class="sectionLabel">应用类型</div><div class="tiles">${tile(
-   'jar',
-   'Java 服务',
-   '发布 JAR 文件',
-   'cube',
-   !site && a.mode !== 'none'
- )}${
+ <div class="sectionLabel">应用类型</div><div class="tiles appKinds">${
+   tile('python', 'Python 项目', '源码包与独立虚拟环境', 'terminal', a.mode === 'python') +
+   tile('compose', 'Docker Compose', '单服务镜像发布', 'cube', a.mode === 'compose') +
+   tile('jar', 'Java 服务', '发布 JAR 文件', 'cube', !site && a.mode !== 'none' && !managed(a))
+ }${
         tile('site', '静态站点', '发布 ZIP / TAR.GZ', 'site', site) +
+        tile('docker', 'Docker 容器', '仅日志和启停', 'cube', a.mode === 'docker') +
         tile('none', '仅日志与监控', '无需制品或启停权限', 'pulse', a.mode === 'none')
       }</div>
  <div class="fields">${L('部署环境 *', 'env', ['测试', '预发', '生产'])}${field(
         '目标主机 *',
         hostSelect('w.host', a.host)
       )}</div>
- <div class="hostInfo">${ic('host', 18)}<div><b>${esc(h.name)}</b><small>${esc(h.os)} · ${esc(h.ip)} · ${
-        win || a.host === 'local' ? 'FastLog 所在主机' : 'SSH / SFTP'
-      }</small></div>${B('addHost', '新增主机', 'link', 'plus')}</div>
+ <div class="hostInfo">${ic('host', 18)}<div><b>${esc(h.name)}</b><small>${esc(h.os)} · ${esc(
+        h.ip
+      )} · ${win || a.host === 'local' ? 'FastLog 所在主机' : 'SSH / SFTP'}</small></div>${B(
+        'addHost',
+        '新增主机',
+        'link',
+        'plus'
+      )}</div>
  ${
    win || a.host === 'local'
      ? ''
      : L('操作账号 *', 'account', h.accounts, '日志来源可以使用独立的只读账号。')
  }
  <div class="sep"></div>${
-   h.os === 'Docker'
+   managed(a)
+     ? permissions(a)
+     : h.os === 'Docker'
      ? note('容器本机仅支持文件日志，请添加远程 Linux 主机来发布。')
      : a.mode === 'none'
      ? note('无需填写服务与制品配置，下一步关联日志和监控。')
@@ -268,14 +319,20 @@ function wizBody(a) {
           }">${
             win
               ? tile('win', 'Windows 服务', '包括 WinSW 托管的已有服务', 'win', true)
-              : (systemd(h) ? tile('systemd', 'systemd', '由 FastLog 控制服务', 'host', !shell) : '') +
-                tile('shell', 'Shell 脚本', '调用已有的更新脚本', 'terminal', shell)
+              : (systemd(h)
+                  ? tile('systemd', 'systemd', '由 FastLog 控制服务', 'host', !shell)
+                  : '') + tile('shell', 'Shell 脚本', '调用已有的更新脚本', 'terminal', shell)
           }</div>
  ${
    shell
      ? F('在线 JAR 绝对路径 *', 'path') +
        F('独立收包路径 *', 'handoff', '', '必须与在线 JAR 不同，FastLog 只传到此处。') +
-       F('已有更新脚本 *', 'script', '/srv/app/update.sh', '使用带有解释器声明的可执行 .sh 文件。') +
+       F(
+         '已有更新脚本 *',
+         'script',
+         '/srv/app/update.sh',
+         '使用带有解释器声明的可执行 .sh 文件。'
+       ) +
        note('脚本负责备份、启停、替换与恢复。超时或失联后需人工核实。', 'warn')
      : F(
          win ? '已注册的 Windows 服务名 *' : 'systemd 单元名称 *',
@@ -372,13 +429,26 @@ function wizBody(a) {
      : note('仅接受符合规则的 JAR 文件。上传阶段不会直接修改业务目录。')
  }`;
     case 4: {
-      const sources = S.sources.filter((l) => l.host === a.host || a.logs.includes(l.id) || S.cross);
+      const sources = S.sources.filter(
+        (l) => l.host === a.host || a.logs.includes(l.id) || S.cross
+      );
       return `<div class="between"><h3>关联日志</h3>${toggle('cross', S.cross, '包含其他主机')}${B(
         'addSource',
         '新增来源',
         'link',
         'plus'
       )}</div>
+ ${
+   hasOutput(a)
+     ? note(
+         '管理员可直接从发布控制台查看' +
+           (a.mode === 'systemd' || a.mode === 'python'
+             ? '该服务的 journald 日志'
+             : '该服务的容器标准输出') +
+           '。也可关联现有文件日志。'
+       )
+     : ''
+ }
  <div class="sourceChecks">${
    sources
      .map(
@@ -408,11 +478,20 @@ function wizBody(a) {
      ? note('容器本机只读取挂载的日志，应用检查请配置远程主机。')
      : block(
          '应用检查',
-         `<div class="fields">${L('探测方式', 'probe', [
-           ['http', 'HTTP 2xx'],
-           ['tcp', 'TCP 端口'],
-           ['none', '不探测应用'],
-         ])}${F(a.probe === 'none' ? '版本接口端口' : '端口 *', 'port', '8080')}</div>
+         (staged(a) && a.publish
+           ? note('切换后需 HTTP 就绪检查连续通过 3 次。请使用控制台能直连且只指向这一实例的地址。')
+           : '') +
+           `<div class="fields">${L(
+             '探测方式',
+             'probe',
+             staged(a) && a.publish
+               ? [['http', 'HTTP 2xx']]
+               : [
+                   ['http', 'HTTP 2xx'],
+                   ['tcp', 'TCP 端口'],
+                   ['none', '不探测应用'],
+                 ]
+           )}${F(a.probe === 'none' ? '版本接口端口' : '端口 *', 'port', '8080')}</div>
  ${
    a.probe !== 'none'
      ? `<div class="fields">${a.probe === 'http' ? F('检查路径 *', 'health', '/health') : ''}${F(
@@ -441,7 +520,11 @@ function wizBody(a) {
         ...(shell ? [['交接文件', a.handoff]] : []),
         [
           '制品规则',
-          a.publish ? (a.matched === 'wild' ? a.pattern + ' → ' : '') + a.filename : '不启用发布',
+          managed(a)
+            ? managedRule(a)
+            : a.publish
+            ? (a.matched === 'wild' ? a.pattern + ' → ' : '') + a.filename
+            : '不启用发布',
         ],
         ['日志来源', a.logs.length + ' 个'],
         ['应用检查', probeText(a)],
@@ -458,8 +541,11 @@ function wizBody(a) {
    S.checking
      ? loader('正在核对主机、路径及关联项…')
      : S.configOK
-     ? diffBlock(S.configOK)
-     : note('检查通过后才能生效。请修改配置，或重试检查。', 'warn')
+     ? upgradeWarning(S.configOK) + diffBlock(S.configOK)
+     : note('检查通过后才能生效。请修改配置，或重试检查。', 'warn') +
+       (managed(a) && (a.publish || a.control)
+         ? B('observeOnly', '关闭发布与启停，按观察模式重检', 'soft', 'pulse')
+         : '')
  }
  ${note('本次只保存配置，不会启停服务或发布制品。写入与启停权限将在实际执行阶段复核。')}`;
   }
@@ -485,7 +571,16 @@ function wizAside(a) {
     ['管理方式', mname(a)],
     ['部署位置', target(a) || '待配置'],
     ...(a.mode === 'shell' ? [['交接位置', a.handoff]] : []),
-    ['发布规则', a.publish ? (a.matched === 'wild' ? a.pattern : a.filename) : '已关闭'],
+    [
+      '发布规则',
+      managed(a)
+        ? managedRule(a)
+        : a.publish
+        ? a.matched === 'wild'
+          ? a.pattern
+          : a.filename
+        : '已关闭',
+    ],
     ['应用探测', probeText(a)],
   ])}
  <div class="sep"></div><p class="footnote">${ic('shield', 16)}${
@@ -505,13 +600,21 @@ export function wizard() {
        `<button data-act="step:${i + 1}" class="${
          S.stage === i + 1 ? 'now' : S.stage > i + 1 ? 'done' : ''
        }" ${
-         i + 1 > S.stage || (i === 2 && !a.publish) || (i === 1 && a.mode === 'none') ? 'disabled' : ''
+         i + 1 > S.stage || (i === 2 && !a.publish) || (i === 1 && a.mode === 'none')
+           ? 'disabled'
+           : ''
        }><i>${S.stage > i + 1 ? ic('check', 15) : i + 1}</i><span>${n}</span></button>`
    )
    .join('')}</div>
  <div class="wizLayout"><section class="card form"><div class="formTitle"><h2>${
    steps[S.stage - 1]
- }</h2><p>${descs[S.stage - 1]}</p></div><div class="formcontent">${wizBody(
+ }</h2><p>${
+    managed(a) && S.stage === 3
+      ? a.mode === 'compose'
+        ? '登记允许的镜像及目标平台。'
+        : '确认制品结构、依赖策略与保留版本。'
+      : descs[S.stage - 1]
+  }</p></div><div class="formcontent">${wizBody(
     a
   )}<div class="error" id="error" role="alert"></div></div><div class="formFoot">${B(
     'prev',
@@ -529,6 +632,10 @@ function validate(a, n) {
   const abs = (p) => (a.host === 'win' ? /^[A-Za-z]:[\\/][^\r\n]+/.test(p) : /^\/[^/]/.test(p));
   const safe = (p) => !!p && !p.split(/[\\/]/).includes('..') && !/[\0\r\n]/.test(p);
   const rel = (p) => safe(p) && !/^[\\/]/.test(p) && !/[\\:]/.test(p);
+  if (managed(a)) {
+    const msg = managedError(a, n);
+    if (msg || n === 2 || n === 3) return msg;
+  }
   if (n === 1) {
     if (sourceHost(a.host).os === 'Docker' && a.mode !== 'none')
       return '容器本机仅可接入日志，请选择远程主机。';
@@ -562,7 +669,10 @@ function validate(a, n) {
           ].some((s) => !/^\/[a-zA-Z0-9_./-]+\.sh$/.test(s) || !safe(s))
         )
           return '请填写已有 .sh 脚本绝对路径，不接受命令或附加参数。';
-      } else if (!a.unit.trim() || (a.mode === 'systemd' && !/^[a-zA-Z0-9_@.-]+\.service$/.test(a.unit)))
+      } else if (
+        !a.unit.trim() ||
+        (a.mode === 'systemd' && !/^[a-zA-Z0-9_@.-]+\.service$/.test(a.unit))
+      )
         return '请输入已注册的服务名，systemd 单元应以 .service 结尾。';
     }
   }
@@ -597,7 +707,9 @@ function validate(a, n) {
         +a.timeout > 600)
     )
       return '请输入有效端口与等待超时（1 到 600 秒）。';
-    if ([a.probe === 'http' ? a.health : '/', a.version || '/'].some((v) => !/^\/(?!\/)\S*$/.test(v)))
+    if (
+      [a.probe === 'http' ? a.health : '/', a.version || '/'].some((v) => !/^\/(?!\/)\S*$/.test(v))
+    )
       return '检查路径和版本接口请输入以 / 起始的相对路径。';
   }
 }
@@ -609,6 +721,11 @@ function appData(a) {
     x.publish = x.control = false;
   }
   if (!x.logs.includes(x.defaultSource)) x.defaultSource = x.logs[0] || '';
+  if (managed(x)) return managedData(x);
+  delete x.delivery;
+  delete x.runtime;
+  delete x.previous;
+  delete x.candidate;
   if (x.mode !== 'shell' || !x.scripts) {
     x.scripts = false;
     for (const key of ['startScript', 'restartScript', 'stopScript', 'statusScript']) delete x[key];
@@ -677,6 +794,12 @@ function modeTo(m, h) {
     }
     if (m === 'site') a.publish = true;
     if (sourceHost(h).os === 'Docker') a.monitor = false;
+    delete a.delivery;
+    delete a.runtime;
+    if (managed({ mode: m }) || managed(a)) {
+      a.probe = m === 'docker' || m === 'none' ? 'none' : 'http';
+      a.publish = !['docker', 'none'].includes(m);
+    }
     Object.assign(a, suggested(a.id, m, h, a.ext), {
       host: h,
       mode: m,
@@ -704,7 +827,7 @@ function modeTo(m, h) {
     a.scripts ||
     a.version ||
     (newHost && a.logs.length) ||
-    Object.keys(defaults).some((k) => a[k] && a[k] !== defaults[k])
+    Object.keys(defaults).some((k) => a[k] && JSON.stringify(a[k]) !== JSON.stringify(defaults[k]))
   ) {
     render();
     return confirmBox(
@@ -720,10 +843,25 @@ function modeTo(m, h) {
   }
   set();
 }
-async function apply() {
+function upgradeWarning(result) {
+  return result.upgrade
+    ? note(
+        '此变更需要将配置从 v1 升级至 v2。生效前将保留升级前的配置快照，旧版程序不能直接读取新格式。请先核对差异。',
+        'warn'
+      )
+    : '';
+}
+async function apply(accepted = false) {
   if (!S.configOK || S.checking) return;
   const a = S.w;
-  await config('apply', 'apps', appData(a), { creating: !a.editing });
+  if (S.configOK.upgrade && !accepted)
+    return confirmBox(
+      '升级配置并生效',
+      upgradeWarning(S.configOK) + diffBlock(S.configOK),
+      '确认升级并生效',
+      () => apply(true)
+    );
+  await config('apply', 'apps', appData(a), { creating: !a.editing, upgrade: accepted });
   S.w = null;
   S.stage = 1;
   S.active = a.id;
@@ -741,7 +879,9 @@ async function apply() {
       ['部署位置', target(a)],
     ])}`,
     B('close', '返回应用列表') +
-      (a.publish ? prim('open:' + a.id, '前往发布控制台') : prim('nav:logs', '前往日志查看'))
+      (a.publish || hasOutput(a) || a.control
+        ? prim('open:' + a.id, '前往发布控制台')
+        : prim('nav:logs', '前往日志查看'))
   );
 }
 export function discardWizard(done) {
@@ -758,7 +898,10 @@ export function discardWizard(done) {
   );
 }
 async function saveDraft() {
-  await config('draft', 'apps', { ...S.w, _stage: S.stage });
+  const draft = { ...S.w, _stage: S.stage };
+  for (const key of ['candidate', 'previous', 'current', 'needs', 'running', 'rev'])
+    delete draft[key];
+  await config('draft', 'apps', draft);
   S.w = null;
   await refresh();
   go('apps');
@@ -796,11 +939,17 @@ export function configValue(k, v, el) {
     S.cross = v;
     return render();
   }
+  if (['delivery', 'dependencies', 'runtime'].includes(group) && a) {
+    managedValue(a, group, key, v);
+    return syncWiz();
+  }
   if (group === 'w') {
     if (key === 'host') {
       let h = sourceHost(v);
       return modeTo(
-        h.os === 'Docker' || a.mode === 'none'
+        managed(a)
+          ? a.mode
+          : h.os === 'Docker' || a.mode === 'none'
           ? 'none'
           : a.mode === 'site'
           ? 'site'
@@ -809,6 +958,11 @@ export function configValue(k, v, el) {
           : javaMode(h),
         v
       );
+    }
+    if (key === 'id' && managed(a)) {
+      updateManagedDefaults(a, v);
+      a.id = v;
+      return syncWiz();
     }
     if (key === 'id' || key === 'ext') {
       const prev = suggested(a.id, a.mode, a.host, a.ext);
@@ -819,6 +973,7 @@ export function configValue(k, v, el) {
           a[k] = after[k];
       });
     } else a[key] = v;
+    if (key === 'publish' && v && staged(a)) a.probe = 'http';
     if (key === 'scripts' && !v) a.control = false;
     if (key === 'publish' && !v && a.mode === 'site') {
       a.publish = true;
@@ -862,9 +1017,13 @@ export function configValue(k, v, el) {
     S.settingsDraft[key] = v;
     return;
   }
+  if (group === 'setting' && key === 'docker') {
+    S.settingsDraft.settings.docker = v;
+    return;
+  }
   if (group === 'setting') {
     S.settingsDraft.settings[key] =
-      key === 'listen'
+      key === 'listen' || key === 'python_index'
         ? v
         : key === 'disks'
         ? v
@@ -896,6 +1055,28 @@ export async function configAction(k, id, param) {
   switch (k) {
     case 'new':
       return startWizard(model());
+    case 'setup': {
+      const x = model(),
+        h = S.hosts.find((t) => allowedHost(id, t)) || sourceHost(x.host);
+      return startWizard({
+        ...x,
+        ...suggested('', id, h.id),
+        mode: id,
+        host: h.id,
+        account: h.accounts[0],
+        publish: true,
+        probe: 'http',
+        monitor: true,
+      });
+    }
+    case 'discover':
+      return discover(a);
+    case 'bindService':
+      return bindService(a, +id);
+    case 'observeOnly':
+      a.publish = false;
+      a.control = false;
+      return checkConfig();
     case 'edit':
       return startWizard({ ...S.apps.find((x) => x.id === id), editing: true });
     case 'copy': {
@@ -945,6 +1126,12 @@ export async function configAction(k, id, param) {
         a.first = id === 'first';
         return render();
       }
+      if (managed({ mode: id })) {
+        const host = allowedHost(id, sourceHost(a.host))
+          ? a.host
+          : S.hosts.find((h) => allowedHost(id, h))?.id || a.host;
+        return modeTo(id, host);
+      }
       if (sourceHost(a.host).os === 'Docker' && id !== 'none') return toast('请先选择远程主机');
       return modeTo(
         id === 'jar' ? (a.mode === 'shell' ? 'shell' : javaMode(sourceHost(a.host))) : id,
@@ -990,10 +1177,16 @@ export async function configAction(k, id, param) {
         rows([
           ['操作', item.text],
           ['时间', stamp(item.time)],
-          ['操作会话', item.actor?.session ? '管理员 · ' + item.actor.session + ' · ' + item.actor.client : '—'],
+          [
+            '操作会话',
+            item.actor?.session
+              ? '管理员 · ' + item.actor.session + ' · ' + item.actor.client
+              : '—',
+          ],
           ['影响范围', item.affected?.join('、') || '未涉及应用'],
         ]) + diffBlock(item),
-        B('close', '关闭') + (item.snap ? B('restore:' + id, '恢复为草稿', 'primary', 'history') : ''),
+        B('close', '关闭') +
+          (item.snap ? B('restore:' + id, '恢复为草稿', 'primary', 'history') : ''),
         null,
         true
       );
@@ -1007,7 +1200,10 @@ export async function configAction(k, id, param) {
           ['应用', snap.name],
           ['配置记录', S.audit[+id].text],
         ]) +
-          note('生效前需在向导中重新检查。' + (S.draft ? '此操作会替换当前未完成的草稿。' : ''), 'warn'),
+          note(
+            '生效前需在向导中重新检查。' + (S.draft ? '此操作会替换当前未完成的草稿。' : ''),
+            'warn'
+          ),
         '恢复为草稿',
         async () => {
           await config('draft', 'apps', item);
@@ -1063,7 +1259,13 @@ export function configuration() {
               )}</span><div><b>${esc(x.name)}</b><small>${esc(
                 h
                   ? x.os + ' · ' + x.ip + ' · ' + x.accounts.join(' / ')
-                  : sourceHost(x.host).name + ' · ' + x.path + ' · ' + x.pattern + ' · ' + x.encoding
+                  : sourceHost(x.host).name +
+                      ' · ' +
+                      x.path +
+                      ' · ' +
+                      x.pattern +
+                      ' · ' +
+                      x.encoding
               )}</small></div></div><div class="tools">${
                 h ? '' : B('log:' + x.id, '查看日志', 'link', 'logs')
               }${
@@ -1143,11 +1345,18 @@ export function configuration() {
    '需要应用同时授权。发布流程中必要的启停随发布单独授权。'
  )}
  ${toggle(
+   'setting.docker',
+   d.settings.docker,
+   '允许 Docker 管理',
+   '通过 Docker 引擎可获得很高的主机权限。只在可信环境开启，SSH 主机还需逐台授权。'
+ )}
+ ${toggle(
    'admin.viewer_download',
    d.viewer_download,
    '允许只读用户下载和导出日志',
    '关闭后，只读用户仍然可以在线查看、搜索日志。'
  )}
+ ${field('Python 在线包源',input('setting.python_index', d.settings.python_index || '', 'https://pypi.org/simple'),'留空使用 PyPI。仅允许一个 HTTPS 地址，不要填写凭据。修改后只影响新准备的环境。')}
  <div class="sep"></div><h2>运行参数</h2><div class="fields">${settingFields
    .map(([key, label]) =>
      field(
@@ -1168,16 +1377,27 @@ export function configuration() {
      : ''
  }
  ${note('修改监听地址或端口后需重启 FastLog。保存保留期限不会触发清理。')}
- ${S.feature ? B('cleanup', '按已生效的规则预览清理', '', 'trash') : note('业务发布已关闭，暂停清理发布数据。')}
+ ${
+   S.feature
+     ? B('cleanup', '按已生效的规则预览清理', '', 'trash')
+     : note('业务发布已关闭，暂停清理发布数据。')
+ }
  <div class="sep"></div><h2>当前实例</h2>${rows([
    ['运行位置', localLabel()],
    ['版本', 'FastLog OSS v' + S.version],
+   ['配置格式', 'v' + S.schema_version],
    ['配置文件', S.paths?.config],
    ['数据目录', S.paths?.data],
  ])}
  ${B('external', '检查外部配置变更', '', 'reset')}
  <div class="sep"></div><h2>升级与回退</h2>
- ${note('先等待任务完成，停止 FastLog 并备份完整实例目录。' + (S.runtime === 'docker' ? '保留状态卷，用新版本镜像重建容器。' : '在新目录安装同版本依赖，指向原实例目录启动。') + '检查健康接口和日志。回退时使用原程序及对应的数据备份。')}</section>`
+ ${note(
+   '先等待任务完成，停止 FastLog 并备份完整实例目录。' +
+     (S.runtime === 'docker'
+       ? '保留状态卷，用新版本镜像重建容器。'
+       : '在新目录安装同版本依赖，指向原实例目录启动。') +
+     '检查健康接口和日志。回退时使用原程序及对应的数据备份。'
+ )}</section>`
   );
 }
 let editor;
@@ -1222,6 +1442,12 @@ function resourceForm() {
    h
      ? `<div class="fields">${F('ip', '主机地址 *', 'IP 或主机名')}${F('port', 'SSH 端口 *')}</div>
  ${F('known_hosts', '主机指纹文件 *', 'FastLog 本机的 known_hosts 绝对路径')}
+ ${toggle(
+   'resource.docker',
+   item.docker,
+   '授权访问目标 Docker 引擎',
+   '仅对信任的主机和账号开启。同时需要全局授权。'
+ )}
  ${note('请预先核实目标主机指纹。私钥和密码只在服务端存放，此处填写文件路径或环境变量名。')}
  ${accounts
    .map((c, i) => {
@@ -1265,7 +1491,9 @@ function resourceForm() {
        )}</div>`
  }
  <div id="sampleRead"></div></div>`,
-    cancel + B('testResource', h ? '测试连接' : '试读', '', 'pulse') + prim('resourceCheck', '检查配置'),
+    cancel +
+      B('testResource', h ? '测试连接' : '试读', '', 'pulse') +
+      prim('resourceCheck', '检查配置'),
     null,
     true
   );
@@ -1298,7 +1526,9 @@ async function testResource(kind, id) {
   }
   if (
     out &&
-    (!out.isConnected || !$('#modal').open || JSON.stringify(item) !== JSON.stringify(resourceItem()))
+    (!out.isConnected ||
+      !$('#modal').open ||
+      JSON.stringify(item) !== JSON.stringify(resourceItem()))
   )
     return;
   const content =
@@ -1323,21 +1553,34 @@ async function checkChange(kind, item, extra, external = false) {
     resource = !remove && ['hosts', 'sources'].includes(kind);
   const title = remove ? '删除配置 · ' + item.name : external ? '确认外部变更' : '核对配置';
   const body =
-    (remove ? note('仅移除 FastLog 中的配置，业务文件保留在原位置。', 'warn') : '') + diffBlock(r);
+    (remove ? note('仅移除 FastLog 中的配置，业务文件保留在原位置。', 'warn') : '') +
+    upgradeWarning(r) +
+    diffBlock(r);
   modal(
     title,
     body,
     (resource ? B('backResource', '返回修改', 'plain', 'back') : cancel) +
-      B('accept', remove ? '确认删除' : '确认生效', remove ? 'red' : 'primary'),
+      B(
+        'accept',
+        remove ? '确认删除' : r.upgrade ? '确认升级并生效' : '确认生效',
+        remove ? 'red' : 'primary'
+      ),
     async () => {
-      await config(external ? 'external_apply' : 'apply', kind, item, { ...extra, rev: reviewedRev });
+      await config(external ? 'external_apply' : 'apply', kind, item, {
+        ...extra,
+        rev: reviewedRev,
+        upgrade: !!r.upgrade,
+      });
       close();
       await refresh();
       S.settingsDraft = null;
       if (resource && extra.creating) {
         if (S.w) {
           if (kind === 'hosts') {
-            modeTo(S.w.mode === 'site' ? 'site' : javaMode(sourceHost(item.id)), item.id);
+            modeTo(
+              managed(S.w) || S.w.mode === 'site' ? S.w.mode : javaMode(sourceHost(item.id)),
+              item.id
+            );
             return;
           }
           if (item.host === S.w.host) {

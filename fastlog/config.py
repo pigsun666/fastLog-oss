@@ -13,7 +13,7 @@ import yaml
 from fastapi import HTTPException
 
 from . import engine, hosts, logs
-from .schema import Application, local, lookup, normalize, systemd
+from .schema import V2, Application, local, lookup, normalize, requires_v2, systemd
 from .storage import atomic, now, platform, read_json, uid, write_json
 
 
@@ -30,8 +30,12 @@ def load(data):
         result = yaml.safe_load(data)
     except (yaml.YAMLError, RecursionError, UnicodeError):
         raise ValueError("无法解析 YAML，请检查编码与缩进") from None
-    if not isinstance(result, dict) or result.get("schema_version") != 1:
-        raise ValueError("只接受 schema_version 为 1 的配置")
+    if (
+        not isinstance(result, dict)
+        or type(result.get("schema_version")) is not int
+        or result.get("schema_version") not in (1, 2)
+    ):
+        raise ValueError("只接受 schema_version 为 1 或 2 的配置")
     return result
 
 
@@ -221,12 +225,24 @@ class Config:
                 d[k].append(item)
         else:
             raise ValueError("未知配置项")
+        try:
+            if requires_v2(d):
+                d["schema_version"] = 2
+        except (TypeError, AttributeError):
+            raise ValueError("请检查应用或主机配置") from None
         return normalize(d, self.store)
 
     def inspect(self, new, p):
         checks = ["格式与关联检查通过"]
         warnings = []
         result = dict(checks=checks, warnings=warnings, diff=changes(self.doc, new))
+        if new["schema_version"] != self.doc["schema_version"]:
+            if new["schema_version"] != 2:
+                raise ValueError("管理端降级请恢复相应版本的实例快照")
+            result["upgrade"] = True
+            warnings.append(
+                "首次启用 v2，确认后保留旧配置、草稿和任务快照。旧程序不能直接读取 v2"
+            )
         servers = [local(), *new["hosts"]]
         changed = {k: modified(self.doc, new, k) for k in ("hosts", "sources", "apps")}
         test = p["action"] == "test"
@@ -257,7 +273,12 @@ class Config:
                     checks.append("仅停用应用权限或采样，无需连接目标")
                     continue
                 h = lookup(servers, a["host"])
-                r = engine.check(a, h)
+                if a["mode"] in V2:
+                    from .delivery import check
+
+                    r = check(a, h, new)
+                else:
+                    r = engine.check(a, h)
                 checks.extend(r["checks"])
                 warnings.extend(r["warnings"])
                 if a["publish"] and not new["feature"]:
@@ -295,6 +316,8 @@ class Config:
         body = dump(new)
         if len(body) > 2**20:
             raise ValueError("配置超过 1 MiB")
+        if result.get("upgrade"):
+            self.snapshot_v1()
         log = self.history / (uid() + ".json")
         write_json(log, record)
         try:
@@ -316,6 +339,42 @@ class Config:
             self.draft.unlink()
         self.refresh()
 
+    def snapshot_v1(self):
+        # Artifacts are immutable. Copy the old instance metadata, link large
+        # package payloads so future retention never removes a downgrade copy.
+        import shutil
+
+        backup = self.store.home / ("pre-v2-" + uid())
+        backup.mkdir(mode=0o700)
+
+        def copy_file(source, dest):
+            if source.is_symlink() or not source.is_file():
+                raise ValueError("旧版备份含不支持的链接或特殊文件")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if (
+                source.parent.parent == self.store.packages
+                and source.name != "meta.json"
+            ):
+                try:
+                    dest.hardlink_to(source)
+                    return
+                except OSError:
+                    pass
+            shutil.copy2(source, dest)
+
+        for directory in (
+            self.store.home / "config",
+            self.store.tasks,
+            self.store.packages,
+        ):
+            for path in directory.rglob("*"):
+                if path.is_symlink():
+                    raise ValueError("旧版备份中不允许符号链接")
+                if not path.is_dir():
+                    copy_file(path, backup / path.relative_to(self.store.home))
+        atomic(backup / "config" / "config.yaml", self.accepted)
+        atomic(backup / "COMPLETE", b"FastLog OSS v1\n")
+
     def handle(self, p, actor):
         action = p.get("action")
         if action not in (
@@ -323,6 +382,7 @@ class Config:
             "discard",
             "check",
             "test",
+            "discover",
             "apply",
             "external_check",
             "external_apply",
@@ -354,11 +414,34 @@ class Config:
                 return {"ok": True}
             if action in ("cleanup", "cleanup_preview"):
                 return self.cleanup(action == "cleanup", self.doc["settings"])
+            if action == "discover":
+                from . import compose
+                from .delivery import require_docker
+
+                if p.get("kind") != "apps" or not isinstance(p.get("item"), dict):
+                    raise ValueError("请指定 Compose 应用")
+                item = deepcopy(p["item"])
+                if item.get("mode") != "compose" or not isinstance(
+                    item.get("runtime"), dict
+                ):
+                    raise ValueError("请指定 Compose 项目")
+                item.update(publish=False, control=False)
+                item["runtime"]["service"] = "discovery"
+                item["delivery"] = dict(kind="image", repository="placeholder")
+                d = deepcopy(self.doc)
+                d["schema_version"] = 2
+                d["apps"] = [item]
+                a = normalize(d, self.store)["apps"][0]
+                h = lookup(self.current()["hosts"], a["host"])
+                require_docker(self.doc, h)
+                return {"services": compose.discover(a, h)}
             new = self.candidate(p)
             self.guard(new)
         result = self.inspect(new, p)
         if action in ("apply", "external_apply"):
             with self.lock:
+                if result.get("upgrade") and p.get("upgrade") is not True:
+                    raise ValueError("请先核对并确认升级到 schema_version 2")
                 self.commit(new, actor, result, p["rev"], external)
             return {"ok": True}
         return result

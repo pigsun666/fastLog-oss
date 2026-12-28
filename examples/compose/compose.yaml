@@ -1,0 +1,26 @@
+services:
+  api:
+    image: registry.example.com/shop/api:baseline
+    platform: linux/amd64
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      redis:
+        condition: service_started
+  worker:
+    image: registry.example.com/shop/worker:stable
+  redis:
+    image: redis:7-alpine
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+volumes:
+  dbdata:
+secrets:
+  db_password:
+    file: ./db_password

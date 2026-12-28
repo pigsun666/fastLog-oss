@@ -92,24 +92,54 @@ const head = (title, desc, act = '') =>
   }</div><div class="tools">${act}</div></div>`;
 const badge = (str, cls = '') => `<span class="badge ${cls}">${esc(str)}</span>`;
 const rows = (data) =>
-  `<dl class="kv">${data.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+  `<dl class="kv">${data
+    .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`)
+    .join('')}</dl>`;
 
 const env = (a) => badge(a.env, a.env === '生产' ? 'prod' : a.env === '预发' ? 'blue' : 'green');
 const modeInfo = {
+  python: ['Python 项目', 'terminal', 'green'],
+  compose: ['Docker Compose', 'cube', 'blue'],
+  docker: ['Docker 容器', 'cube', 'purple'],
   none: ['仅日志与监控', 'pulse', 'green'],
   systemd: ['systemd', 'host', 'green'],
   win: ['Windows 服务', 'win', 'blue'],
   shell: ['Shell 脚本', 'terminal', 'purple'],
   site: ['静态站点', 'site', 'amber'],
 };
-const mname = (a) => modeInfo[a.mode][0],
-  mark = (a) => `<span class="appIcon ${modeInfo[a.mode][2]}">${ic(modeInfo[a.mode][1], 20)}</span>`;
+const staged = (a) => a.mode === 'python' || a.mode === 'compose';
+const managed = (a) => staged(a) || a.mode === 'docker';
+const hasOutput = (a) =>
+  a.mode === 'compose' ||
+  a.mode === 'docker' ||
+  a.mode === 'systemd' ||
+  (a.mode === 'python' && a.runtime?.kind === 'systemd');
+const mname = (a) =>
+    a.mode === 'python'
+      ? 'Python · ' + (a.runtime?.kind === 'shell' ? '脚本' : 'systemd')
+      : modeInfo[a.mode][0],
+  mark = (a) =>
+    `<span class="appIcon ${modeInfo[a.mode][2]}">${ic(modeInfo[a.mode][1], 20)}</span>`;
 const appName = (a) =>
   `<div class="ident">${mark(a)}<div><b>${esc(a.name)}</b><small>${esc(a.id)}</small></div></div>`;
 const current = () => S.apps.find((a) => a.id === S.active) || S.apps[0];
 const busy = () => S.run?.status === 'running' || !!S.activeTask;
 const actor = (a) =>
-  a.mode === 'none' ? '不发布' : a.mode === 'site' ? '站点目录' : a.mode === 'shell' ? a.script : a.unit;
+  a.mode === 'python'
+    ? a.runtime.kind === 'systemd'
+      ? a.runtime.unit
+      : a.runtime.scripts
+    : a.mode === 'compose'
+    ? a.runtime.project + ' / ' + (a.runtime.service || '待选服务')
+    : a.mode === 'docker'
+    ? a.runtime.container
+    : a.mode === 'none'
+    ? '不发布'
+    : a.mode === 'site'
+    ? '站点目录'
+    : a.mode === 'shell'
+    ? a.script
+    : a.unit;
 const probeText = (a) =>
   a.probe === 'none'
     ? '仅检查执行结果'
@@ -117,7 +147,11 @@ const probeText = (a) =>
     ? 'TCP · ' + a.port
     : 'HTTP · ' + a.port + a.health;
 const recovery = (a) =>
-  a.mode === 'shell'
+  a.mode === 'python'
+    ? '切回已核实的旧目录和虚拟环境，重启后复验'
+    : a.mode === 'compose'
+    ? '恢复旧镜像声明，只重建目标服务并复验'
+    : a.mode === 'shell'
     ? '已有脚本负责备份、启停与恢复'
     : a.mode === 'site' && a.first
     ? '首次建站无旧版，失败时隔离新目录'
@@ -172,7 +206,10 @@ const settings = [
   ['audit', '配置历史', 'history'],
 ];
 function filterBar(ph = '搜索应用名称或 ID') {
-  return `<div class="search">${ic('search', 16)}<input aria-label="搜索" data-key="search" value="${esc(
+  return `<div class="search">${ic(
+    'search',
+    16
+  )}<input aria-label="搜索" data-key="search" value="${esc(
     S.search
   )}" placeholder="${ph}"></div>${select(
     'envfilter',
@@ -185,7 +222,10 @@ const filtered = () =>
   S.apps.filter(
     (a) =>
       (S.filter === '全部环境' || a.env === S.filter) &&
-      [a.name, a.id, sourceHost(a.host).name].join(' ').toLowerCase().includes(S.search.toLowerCase())
+      [a.name, a.id, sourceHost(a.host).name]
+        .join(' ')
+        .toLowerCase()
+        .includes(S.search.toLowerCase())
   );
 function art() {
   return `<svg viewBox="0 0 285 125" width="285" height="125" fill="none" aria-hidden="true"><g stroke="#75a896" stroke-linejoin="round"><path d="M4 100l56-32 23 13 59-34 53 30 68-40m-9 64-29-17-43 25-52-31-79 45" stroke-dasharray="4 4"/>
@@ -248,10 +288,17 @@ const sourceHost = (id) =>
     transport: '',
   };
 const localLabel = () =>
-  ({ win: 'Windows 本机', mac: 'macOS 本机', linux: 'Linux 本机', docker: 'Docker 容器' }[S.runtime] ||
-  '本机');
+  ({ win: 'Windows 本机', mac: 'macOS 本机', linux: 'Linux 本机', docker: 'Docker 容器' }[
+    S.runtime
+  ] || '本机');
 const target = (a) =>
-  a.mode === 'none'
+  a.mode === 'python'
+    ? a.delivery.root
+    : a.mode === 'compose'
+    ? a.runtime.directory
+    : a.mode === 'docker'
+    ? a.runtime.container
+    : a.mode === 'none'
     ? '未设置'
     : a.mode === 'site' && a.first
     ? a.parent.replace(/[\\/]$/, '') + (a.host === 'win' ? '\\' : '/') + a.leaf
@@ -294,7 +341,12 @@ function requireLogin() {
   window.dispatchEvent(new Event('fastlog:login'));
 }
 async function api(url, data, signal) {
-  const opts = { credentials: 'same-origin', cache: 'no-store', headers: { 'X-FastLog': '1' }, signal };
+  const opts = {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'X-FastLog': '1' },
+    signal,
+  };
   if (data !== undefined) {
     opts.method = 'POST';
     if (data instanceof FormData) opts.body = data;
@@ -355,7 +407,8 @@ async function invoke(fn) {
   }
 }
 const render = (move) => window.dispatchEvent(new CustomEvent('fastlog:render', { detail: move }));
-const go = (page, id) => window.dispatchEvent(new CustomEvent('fastlog:go', { detail: { page, id } }));
+const go = (page, id) =>
+  window.dispatchEvent(new CustomEvent('fastlog:go', { detail: { page, id } }));
 export {
   $,
   $$,
@@ -375,6 +428,9 @@ export {
   rows,
   env,
   modeInfo,
+  managed,
+  staged,
+  hasOutput,
   mname,
   mark,
   appName,

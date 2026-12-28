@@ -26,6 +26,10 @@ def cleanup(queue, apply, settings):
             protected.add(task["package"])
             backups.add(task["id"])
             backups.add(task.get("sourceTask"))
+    for t in tasks:
+        if t.get("candidateUntil", 0) > cutoff and not t.get("discarded"):
+            protected.add(t["package"])
+            backups.add(t["id"])
     limits = Counter()
     result = dict(count=0, bytes=0)
 

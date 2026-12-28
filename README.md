@@ -2,7 +2,15 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.1.0 公开测试版** · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.2.0 本地测试版** · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+
+## 第二阶段快速入口
+
+在 macOS 上可直接运行 [Demo-Python.command](Demo-Python.command)，创建一个独立控制台和真实的本机订单 API。终端会打印一次性地址、口令、版本目录和演练包。正常升级、故障恢复和手动退回的完整步骤见[二期验收指南](docs/PHASE2.md)。演练不会读取既有实例配置。
+
+- [Python 源码交付](examples/python/README.md)支持独立虚拟环境、锁定依赖、uv 导出、在线或离线 wheel、旧版接管、失败自动恢复和按版本清理。
+- [Compose 服务交付](examples/compose/README.md)支持只读发现、容器日志与受控启停。业务发布只更新已登记的单个无状态服务，保留末位镜像声明。
+- 配置中心保留旧版静态站点和 Java 服务。第一次启用新版字段时会先显示差异并请求确认。
 
 ## 五分钟试用
 
@@ -35,16 +43,16 @@ py -3.12 -m venv .venv
 | FastLog 所在环境 | 本机操作 | 远程 Linux |
 | --- | --- | --- |
 | Windows 原生，前台或 WinSW | 文件日志、主机指标、已注册 Windows 服务、JAR 与静态站点、历史备份恢复 | SSH/SFTP |
-| Linux 原生，前台或 systemd | 文件日志、主机指标、已有 systemd 单元、Shell 交接与静态站点 | SSH/SFTP |
+| Linux 原生，前台或 systemd | 文件日志、主机指标、Python、Compose、systemd、Shell、JAR 与静态站点 | SSH/SFTP |
 | Docker Compose | 只读挂载的文件日志与控制台状态 | SSH/SFTP |
-| macOS 本地试用 | 文件日志、主机指标、Shell 和静态站点 | SSH/SFTP |
+| macOS 本地试用 | 文件日志、主机指标、Python 脚本、Docker Desktop、Shell 和静态站点 | SSH/SFTP |
 
 - **日志** 支持 UTF-8、UTF-8-SIG、GBK、GB2312，支持追踪、暂停、时间定位、搜索上下文、跨文件检索、原始下载和筛选导出。
 - **配置中心** 支持主机与账号、独立日志来源、应用向导、草稿、变更检查、版本冲突检测、手工 YAML 待确认和配置历史。
 - **发布控制台** 支持手动上传 JAR、ZIP、TAR.GZ，复用已发布包，核对目标、摘要和站点变更。生产环境需输入应用 ID。任务中断后保留记录，待核实目标禁止重复写入。
 - **运维监控** 分开展示资源、服务状态、TCP、HTTP 与可选运行版本。远程应用主动选择是否采样，发布验证重新发起探测。
 
-首版限定单实例、单进程、单任务。Docker 供部署 FastLog 自身使用，业务容器只支持挂载后的文件日志。暂未提供容器编排、journald、远程 Windows、批量发布、网页自更新或 Linux 历史备份一键恢复。
+单实例、单进程、同一时间一项写任务。FastLog 自身的 Compose 部署与业务项目独立。控制台容器不默认挂载宿主 Docker 套接字。业务项目暂不支持整栈重建、在线构建、多副本切换、远程 Windows、批量发布和数据库回滚。
 
 ## 部署边界
 

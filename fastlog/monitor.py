@@ -127,6 +127,13 @@ def verify(a, h):
 
 def _service(a, h):
     state = "unknown"
+    if a["mode"] in {"python", "compose", "docker"}:
+        from . import delivery
+
+        try:
+            state = delivery.service_state(a, h)
+        except (*hosts.SSH_ERRORS, ValueError, RuntimeError):
+            state = "unknown"
     if a["mode"] in {"win", "systemd", "shell"}:
         try:
             state = engine.service_state(a, h)
@@ -198,6 +205,12 @@ def _targets(cfg):
         host = hosts.get(app["host"])
         if app.get("monitor") and host:
             if cfg["runtime"] == "docker" and host["transport"] == "local":
+                continue
+            if app.get("mode") in ("compose", "docker") and (
+                not cfg["settings"].get("docker")
+                or host["transport"] == "ssh"
+                and not host.get("docker")
+            ):
                 continue
             yield app, host
 

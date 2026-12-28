@@ -6,7 +6,7 @@
 
 | 项目 | 作用 |
 | --- | --- |
-| `config/config.yaml` | 可编辑的 YAML 配置，`schema_version` 固定为 1 |
+| `config/config.yaml` | 可编辑的 YAML 配置，兼容 schema_version 1 和 2。启用新版能力前需确认升级 |
 | `config/.active.yaml` | 最近确认运行的快照。请勿手工修改 |
 | `config/.draft.json`、`config/history/` | 草稿和变更历史。历史中的旧应用可恢复为草稿 |
 | `config/.admin.json` | 通过交互方式初始化的口令校验信息。停服后用 `python -m fastlog passwd` 修改 |
@@ -23,10 +23,12 @@
 - `settings` 保存监听地址、端口、会话时长、制品上限、磁盘与留存。`feature` 控制发布，`manual` 控制独立启停，`monitor` 控制持续监控，`viewer_download` 控制只读身份下载和导出。
 - `hosts` 只保存远端 Linux 主机，本机在启动时生成。SSH 账号指定用户名和一种认证引用，使用私钥文件绝对路径或 `FASTLOG_OSS_SSH_` 开头的环境变量名。`known_hosts` 必须预先由管理员核对并配置，非默认端口需对应正确的主机条目。只读连接检查不验证启停或写权限。
 - `sources` 保存主机、账号、绝对路径、匹配规则与编码。先试读再保存，允许空目录。仅显示根目录和一层子目录内的匹配文件。
-- `apps` 每项对应一个环境、一个目标。`mode` 可以是 `none`、`site`、`shell`、`systemd` 或 `win`。每个应用独立设置 `publish`、`control`、`monitor`，并按 ID 关联日志。禁用应用发布不会禁用全局日志功能。
+- `apps` 每项对应一个环境、一个目标。`mode` 可以是 `none`、`site`、`shell`、`systemd` 或 `win`。v2 增加 `python`、`compose` 与 `docker`，交付物和运行方式分别记录在 `delivery` 与 `runtime` 中。每个应用独立设置 `publish`、`control`、`monitor`，并按 ID 关联日志。禁用应用发布不会禁用全局日志功能。
 - 网页按当前修订提交修改。直接编辑 YAML 后，用“系统与访问 → 检查外部配置变更”查看差异再确认。自动保存按规范重写整个文件，请另存自定义注释。改监听地址或端口后须重启。
 
 ## 发布前
+
+Python 和 Compose 使用独立的准备、切换和退回流程，详细要求见[二期运行手册](PHASE2.md)。下文描述已有 JAR 和站点发布。
 
 对服务模式先在目标端安装并启动应用，指定现有服务名称、在线 JAR 和可用的父目录权限。systemd 需要可读取单元状态，并具备限定单元的服务操作权限。远端切换还需要 SFTP、可用的 `df` 和 `sha256sum` 等系统工具。Shell 方式要求收包和在线文件隔离，已有脚本负责备份、启停、替换与恢复。站点只能指向独立目录，切换会移除包中没有且未保留的内容。
 

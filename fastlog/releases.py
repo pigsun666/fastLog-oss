@@ -11,10 +11,11 @@ from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import engine, monitor
+from . import delivery, engine, monitor
 from .packages import Packages, fingerprint, supplementary
 from .retention import cleanup
-from .schema import local, lookup
+from .schema import V2, local, lookup
+from .stages import Stages, binding
 from .storage import now, read_json, uid, write_json
 
 
@@ -50,6 +51,11 @@ def address(h):
 def matches(t, a, h):
     return t["address"] == address(h) and (
         t["target"] == engine.target(a)
+        or (
+            a["mode"] == "compose"
+            and t.get("mode") == "compose"
+            and t["target"].split("/")[0] == engine.target(a).split("/")[0]
+        )
         or (a.get("unit") and a["unit"].casefold() == t["unit"].casefold())
     )
 
@@ -74,6 +80,8 @@ class Releases:
         self.packages = Packages(self.store)
         self.tasks = {}
         self.plans = {}
+        self.version_plans = {}
+        self.stages = Stages(self)
         self.thread = None
         cfg.guard = self.guard
         cfg.cleanup = lambda apply, settings: cleanup(self, apply, settings)
@@ -95,6 +103,28 @@ class Releases:
             self.tasks[t["id"]] = t
 
     def guard(self, new):
+        for a in self.cfg.doc["apps"]:
+            if a["mode"] in V2:
+                h = lookup(self.cfg.current()["hosts"], a["host"])
+                if self.stages.records(a, h)[0]:
+                    updated = next((x for x in new["apps"] if x["id"] == a["id"]), None)
+                    target = next(
+                        (x for x in [local(), *new["hosts"]] if x["id"] == a["host"]),
+                        None,
+                    )
+                    if (
+                        not updated
+                        or not target
+                        or binding(updated, target) != binding(a, h)
+                        or any(
+                            a.get(k) != updated.get(k)
+                            for k in ("version", "probe", "port", "health")
+                        )
+                        or (a.get("delivery") or {}).get("dependencies")
+                        != (updated.get("delivery") or {}).get("dependencies")
+                        or h != target
+                    ):
+                        raise ValueError("请先切换或放弃已准备好的候选版本")
         for t in self.tasks.values():
             if needs(t):
                 for k, ident in (("apps", t["app"]), ("hosts", t["hostId"])):
@@ -113,8 +143,20 @@ class Releases:
             same = matches(t, a, h)
             if needs(t) and (same or t["app"] == a["id"]):
                 return version or self.last(a, h), True
-            if not version and same and self.success(t, a):
-                version = t["version"]
+            if (
+                not version
+                and same
+                and t["app"] == a["id"]
+                and t["target"] == engine.target(a)
+            ):
+                if t.get("binding") and t["binding"] != binding(a, h):
+                    continue
+                if t.get("resolved") and t.get("observedVersion"):
+                    version = t["observedVersion"]
+                elif t.get("recovery") == "restored":
+                    version = t.get("priorVersion", "")
+                elif self.success(t, a):
+                    version = t["version"]
         return version, False
 
     @staticmethod
@@ -122,7 +164,7 @@ class Releases:
         return (
             t["app"] == a["id"]
             and t["status"] == "success"
-            and t["action"] in ("publish", "restore")
+            and t["action"] in ("publish", "restore", "switch", "rollback")
             and t["target"] == engine.target(a)
         )
 
@@ -144,7 +186,8 @@ class Releases:
             allowed = (
                 cfg["manual"]
                 and a["control"]
-                and a["mode"] in ("win", "shell", "systemd")
+                and a["mode"]
+                in ("win", "shell", "systemd", "python", "compose", "docker")
             )
         else:
             allowed = cfg["feature"] and a["publish"] and a["mode"] != "none"
@@ -152,6 +195,14 @@ class Releases:
             raise HTTPException(403, "系统或应用未授权此操作")
         if self.summary(a, h)[1]:
             raise HTTPException(409, "目标尚有待核实的发布记录")
+        if a["mode"] in {"compose", "docker"}:
+            delivery.require_docker(cfg, h)
+        if a["mode"] == "python":
+            a = {
+                **a,
+                "_index": cfg["settings"].get("python_index")
+                or "https://pypi.org/simple",
+            }
         return a, h
 
     def limit(self):
@@ -181,6 +232,8 @@ class Releases:
 
     def view(self, t):
         copy = deepcopy(t)
+        copy.pop("_baseline", None)
+        copy.pop("_destination", None)
         copy["canRestore"] = False
         if t.get("backupSha"):
             try:
@@ -199,9 +252,21 @@ class Releases:
             return {"tasks": [self.view(t) for t in reversed(self.tasks.values())]}
 
     def prune(self):
+        self.version_plans = {
+            k: p for k, p in self.version_plans.items() if p["expires"] > time.time()
+        }
         self.plans = {k: p for k, p in self.plans.items() if p["expires"] > time.time()}
 
     def preview(self, p, actor):
+        with self.lock:
+            rev = self.cfg.rev()
+            self.cfg.ensure(rev)
+            a, h = self.load(p.get("app"))
+        if a["mode"] in V2:
+            return self.stages.preview(a, h, p, actor, rev)
+        return self._legacy_preview(p, actor)
+
+    def _legacy_preview(self, p, actor):
         with self.lock:
             rev = self.cfg.rev()
             self.cfg.ensure(rev)
@@ -282,6 +347,11 @@ class Releases:
                 return self.history(plan["task"])
             self.cfg.ensure(plan["rev"])
             a, h = self.load(plan["app"])
+            if plan.get("action"):
+                if plan["action"] != "prepare":
+                    confirmation(a, p)
+                self.stages.ensure_source(a, h, plan)
+                return self.start(a, h, actor, plan["action"], plan)
             confirmation(a, p)
             if a["mode"] == "shell" and p.get("ack") is not True:
                 raise ValueError("须确认由脚本负责恢复")
@@ -302,6 +372,8 @@ class Releases:
             self.cfg.ensure(self.cfg.rev())
             a, h = self.load(p.get("app"), True)
             confirmation(a, p)
+            if a["mode"] in V2 and self.stages.records(a, h)[0]:
+                raise ValueError("请先处理当前候选")
             action = p.get("action")
             if (
                 action not in ("start", "stop", "restart")
@@ -347,6 +419,14 @@ class Releases:
             sourceTask=plan.get("backup") or "",
             entry=plan.get("entry", ""),
         )
+        if plan.get("action"):
+            t.update(
+                binding=binding(a, h),
+                _baseline=plan["old"],
+                priorVersion=plan["old"]["version"],
+                identity=plan["identity"],
+                sourceTask=plan["source"],
+            )
         self.persist(t)
         self.cfg.busy = key
         if plan:
@@ -375,7 +455,9 @@ class Releases:
             note("开始复核配置与目标")
             if self.cfg.pending():
                 raise ValueError("配置文件已变化")
-            if plan:
+            if plan.get("action"):
+                detail = self.stages.run(a, h, t, plan, note)
+            elif plan:
                 work = self.store.work / t["id"]
                 work.mkdir(mode=0o700)
                 if (
@@ -414,7 +496,9 @@ class Releases:
             else:
                 note("执行已登记的服务操作")
                 touched = True
-                state = engine.control(a, h, t["action"])
+                state = (delivery if a["mode"] in V2 else engine).control(
+                    a, h, t["action"]
+                )
                 detail = "服务操作结束 · " + {
                     "running": "运行中",
                     "stopped": "已停止",
@@ -455,6 +539,28 @@ class Releases:
                 or not 2 <= len(note.strip()) <= 1000
             ):
                 raise ValueError("请选择待核实任务并填写核实说明")
+            if t.get("mode") in V2:
+                a = lookup(self.cfg.doc["apps"], t["app"])
+                h = lookup(self.cfg.current()["hosts"], a["host"])
+                if a["mode"] in ("compose", "docker"):
+                    delivery.require_docker(self.cfg.doc, h)
+                if t["action"] in ("prepare", "switch", "rollback"):
+                    current = delivery.check_live(
+                        a, h, delivery.adapter(a).inspect(a, h)
+                    )["current"]
+                    evidence = (
+                        "已核实运行版本 "
+                        + current["version"]
+                        + " · "
+                        + current["sha"][:12]
+                    )
+                    t["observedVersion"] = current["version"]
+                else:
+                    state = delivery.service_state(a, h)
+                    if state not in ("running", "stopped"):
+                        raise ValueError("服务状态仍不明确")
+                    evidence = "已核实服务状态 " + state
+                t["steps"].append(dict(at=now(), message=evidence))
             t.update(resolved=safe(note.strip()), resolvedAt=now(), resolver=actor)
             self.persist(t)
             return {"ok": True}
