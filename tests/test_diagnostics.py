@@ -158,7 +158,8 @@ def test_no_service_calls_on_connection_failure(client, demo, monkeypatch):
     assert not demo[1]
 
 
-def test_compose_checks_only_the_configured_project(client, demo, monkeypatch):
+@pytest.mark.parametrize("plugin", ["v2.26.1", "5.1.0"])
+def test_compose_checks_only_the_configured_project(client, demo, monkeypatch, plugin):
     doc, calls = demo
     doc["hosts"][-1]["docker"] = doc["settings"]["docker"] = True
     doc["apps"].append(dict(id="shop", mode="compose", host="demo", account="deploy"))
@@ -177,7 +178,7 @@ def test_compose_checks_only_the_configured_project(client, demo, monkeypatch):
         calls.append(args)
         return 0, {
             "{{.Server.Version}}": "26.1.5",
-            "--short": "v2.26.1",
+            "--short": plugin,
             "--services": "api\n",
             "--quiet": "",
             "api": "api " + "a" * 64,

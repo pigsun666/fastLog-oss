@@ -185,7 +185,7 @@ def _docker(fs, a, put):
     plugin = _run(fs, [*prefix, "compose", "version", "--short"])
     for key, value, pattern in (
         ("docker", engine, r"\d+\.\d+(?:\.\d+)?"),
-        ("compose", plugin, r"v?2\.\d+(?:\.\d+)?"),
+        ("compose", plugin, r"v?(?:[2-9]|[1-9]\d+)\.\d+(?:\.\d+)?"),
     ):
         known = re.fullmatch("(" + pattern + r")(?:[-+][a-zA-Z0-9.-]+)?", value or "")
         put(
