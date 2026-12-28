@@ -10,6 +10,7 @@
   <arguments>-m fastlog serve</arguments>
   <workingdirectory>%BASE%\..</workingdirectory>
   <env name="FASTLOG_OSS_HOME" value="%ProgramData%\FastLogOSS\instance"/>
+  <env name="PYTHONUTF8" value="1"/>
   <env name="PYTHONDONTWRITEBYTECODE" value="1"/>
   <env name="PYTHONUNBUFFERED" value="1"/>
   <logpath>%ProgramData%\FastLogOSS\service-logs</logpath>
