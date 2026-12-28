@@ -202,40 +202,82 @@ def adapter(spec):
     raise ValueError("请先选择实际运行方式")
 
 
+class Location(Model):
+    host: ID
+    account: Name
+    directory: str
+    kind: Literal["auto", "python", "compose"] = "auto"
+
+
+def _markers(spec, h):
+    with Endpoint(spec, h) as fs:
+        folder = fs.Path(spec["directory"])
+        dockerfile = bool(fs.info(folder / "Dockerfile"))
+        py = bool(
+            spec["unit"]
+            or spec["scripts"]
+            or any(
+                fs.info(folder / name)
+                for name in (
+                    "pyproject.toml",
+                    "requirements.lock",
+                    "server.py",
+                    "app.py",
+                    "main.py",
+                )
+            )
+        )
+        dc = bool(
+            spec["project"]
+            or spec["service"]
+            or any(
+                fs.info(folder / name)
+                for name in (
+                    "compose.yaml",
+                    "compose.yml",
+                    "docker-compose.yml",
+                    "docker-compose.yaml",
+                )
+            )
+        )
+    return py, dc, dockerfile
+
+
+def locate(cfg, access, value):
+    # No record, runtime interpreter, application script or HTTP request at this stage.
+    from . import adopt_compose, adopt_python
+
+    location = parse(Location, value)
+    s = parse(Spec, dict(id="lookup", name="lookup", entry="", **location))
+    h = scope(cfg, access, s)
+    py, dc, _ = _markers(s, h)
+    if s["kind"] == "auto":
+        if py == dc:
+            return dict(kind="mixed" if py else "unknown")
+        s["kind"] = "python" if py else "compose"
+    if s["kind"] == "compose":
+        delivery.require_docker(cfg.doc, h)
+        return dict(
+            kind="compose", services=adopt_compose.discover(s, h, list_services=True)
+        )
+    found = adopt_python.discover(s, h)
+    entries = [
+        row["value"]
+        for row in found.get("_candidates", [])
+        if row["name"] == "Python 入口"
+    ]
+    return dict(
+        kind="python",
+        entries=[found["entry"]] if found["entry"] else entries,
+        fileVersion=found["release"],
+    )
+
+
 def scan(cfg, access, spec):
     h = scope(cfg, access, spec)
     dockerfile = False
     if spec["kind"] == "auto":
-        with Endpoint(spec, h) as fs:
-            folder = fs.Path(spec["directory"])
-            dockerfile = bool(fs.info(folder / "Dockerfile"))
-            py = bool(
-                spec["unit"]
-                or spec["scripts"]
-                or any(
-                    fs.info(folder / name)
-                    for name in (
-                        "pyproject.toml",
-                        "requirements.lock",
-                        "server.py",
-                        "app.py",
-                        "main.py",
-                    )
-                )
-            )
-            dc = bool(
-                spec["project"]
-                or spec["service"]
-                or any(
-                    fs.info(folder / name)
-                    for name in (
-                        "compose.yaml",
-                        "compose.yml",
-                        "docker-compose.yml",
-                        "docker-compose.yaml",
-                    )
-                )
-            )
+        py, dc, dockerfile = _markers(spec, h)
         if py == dc:
             return blocked(
                 "发现两类部署痕迹，请根据端口归属明确选择 Python 或 Compose"

@@ -1,3 +1,19 @@
+# FastLog OSS v0.3.1 本地验收记录
+
+基于 0.3.0 的 `9f657d7`，使用独立临时实例、回环地址和专用演练项目。没有接入已有站点。第一次测试请从[快捷接入说明](QUICK_START.md)开始。
+
+| 范围 | 验收结果 |
+| --- | --- |
+| macOS、Python 3.12 | 253 项通过。Ruff 检查通过。FastAPI 测试客户端提示 httpx 兼容性弃用警告 |
+| 快捷接入 | 本机 HTTP 服务实测状态与版本，日志文件试读、保存、跳转，静态首页与 JAR 脚本设置检查，返回换路径后不沿用发布授权 |
+| 网址检查 | 本机模拟公开域名解析和响应，覆盖无效地址、变更地址、重定向、证书失败、状态保存和编辑。未访问真实公网网站 |
+| 目录识别 | 先确认查看范围，只查文件。混合目录需要选择启动方式，保存草稿前无接入记录。Compose 按项目目录列出真实的接口和后台任务，只选一个端口 |
+| 接入指引 | Java、静态网页、Python、Compose 章节，关键词搜索，在新标签中查阅后原表单保留。浏览器覆盖 390 和 1280 像素宽度 |
+| 旧版功能回归 | 文件日志、首次建站和站点发布、主机诊断、检查策略、Python 正常发布及故障恢复、Compose 发布和回退 |
+| 已有项目全流程 | Python 1.4.2 → 1.5.0 → 1.4.2，Compose 3.12 → 3.13 → 3.12。经浏览器完成识别、观察、试跑、准备、接管、发布、退回和交还，后台任务保持原样 |
+
+本次没有在 Windows 主机运行 WinSW，没有对真实服务器执行服务切换。Java 快捷入口使用临时 JAR 和脚本验证读取与保存，未运行真实 Java 业务。完整测试需要本机 Playwright、Chromium、Docker Desktop、Compose 及演练镜像。浏览器脚本在 tests 目录下，分别为 quick_browser.py、browser_flow.py、diagnostics_browser.py、python_browser.py、compose_browser.py、adoption_browser.py 和 adoption_compose_browser.py。
+
 # FastLog OSS v0.2.1 和 v0.3.0 本地验收记录
 
 本轮以本地 v0.2.0 的 `b7301b4` 为基线，先验证 v0.2.1 再集成 v0.3.0。全部使用临时控制台、独立示例、回环地址和随机命名的 Docker 项目。未连接云端，未接入现有站点。操作步骤见[本机接入测试指南](ADOPTION.md)。

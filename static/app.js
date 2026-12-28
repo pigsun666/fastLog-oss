@@ -37,6 +37,8 @@ import {
 import {
   activeJoin, resumeJoin, openJoin, leaveJoin, joinPage, joinAction, joinValue,
 } from './adoption.js';
+import { quickAction, quickPage, quickValue } from './quick.js';
+
 function top() {
   const focus = ['logs', 'monitor', 'release'].includes(S.page) ? S.page : 'apps';
   return `<header><div class="brand"><i>${ic('logo', 23)}</i>FastLog <span>OSS</span></div>
@@ -87,7 +89,9 @@ function show(move = false) {
         )
       : '') + (S.restart ? note('监听地址或端口已修改，重启 FastLog 后生效。', 'warn') : '');
   let html =
-    p === 'adopt'
+    p === 'quick'
+      ? quickPage()
+      : p === 'adopt'
       ? joinPage()
       : p === 'wizard'
       ? wizard()
@@ -116,6 +120,7 @@ async function navigate(page, id) {
   leaveWorkspace();
   close();
   S.pageVersion++;
+  if (page !== 'quick') S.quick = null;
   S.page = page;
   S.search = '';
   S.filter = '全部环境';
@@ -176,6 +181,8 @@ async function connect(s) {
       const onboarding = admin() && resumeJoin();
       S.followRun = !!S.activeTask && !activeJoin();
       if (onboarding && !S.followRun) return go('adopt', onboarding);
+      if (admin() && !S.activeTask && S.demo?.spec && !S.apps.length && !S.adoptions?.length)
+        return go('adopt');
       go(admin() && S.activeTask ? 'release' : admin() && !S.sources.length ? 'apps' : 'logs');
     }
   } catch (e) {
@@ -199,6 +206,7 @@ async function act(k, id, param) {
   if (k === 'log') return go('logs', id);
   if (k === 'open') return go('release', id);
   if (admin()) {
+    if ((await quickAction(k, id, param)) !== false) return;
     if ((await joinAction(k, id, param)) !== false) return;
     if ((await configAction(k, id, param)) !== false) return;
     if ((await releaseAction(k, id, param)) !== false) return;
@@ -218,6 +226,7 @@ function change(el) {
     return;
   }
   if (admin()) {
+    if (quickValue(k, v) !== false) return;
     if (joinValue(k, v) !== false) return;
     if (configValue(k, v, el) !== false) return;
     if (releaseValue(k, v, el) !== false) return;

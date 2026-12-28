@@ -3104,7 +3104,7 @@ pre.context {
 .joinBanner > div,
 .joinEvents,
 .joinExit,
-.joinProof { min-width: 0; overflow-wrap: anywhere; }
+.joinProof, .joinEvidence { min-width: 0; overflow-wrap: anywhere; }
 .joinSummary .between { align-items: center; }
 .joinSummary .kv { margin: 12px 0; }
 .joinSummary > .btn { margin-top: 14px; }
@@ -3129,7 +3129,7 @@ pre.context {
 .joinFields[open] { padding-bottom: 14px; }
 .joinFields[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .joinFields .fields + .toggle { margin-top: 12px; }
-.joinProof > div,
+.joinEvidence > div,
 .joinEvents > div {
   display: grid;
   align-items: start;
@@ -3139,7 +3139,7 @@ pre.context {
   color: var(--body);
   font-size: 13px;
 }
-.joinProof > div { grid-template-columns: minmax(100px, 23%) minmax(0, 1fr) auto; }
+.joinEvidence > div { grid-template-columns: minmax(100px, 23%) minmax(0, 1fr) auto; }
 .joinEvents > div { grid-template-columns: 150px minmax(0, 1fr); }
 .joinEvents p { margin-top: 2px; }
 .joinEvents time { font: 12px/1.75 var(--mono); color: var(--muted); }
@@ -3168,8 +3168,8 @@ pre.context {
   .joinWizard .stepper button { min-width: 0; }
   .joinWizard .formFoot .tools { justify-content: flex-start; }
   .joinWizard .formFoot .btn { min-width: 0; padding: 7px 10px; }
-  .joinProof > div { grid-template-columns: minmax(0, 1fr) auto; }
-  .joinProof > div b { grid-column: 1 / -1; grid-row: 2; }
+  .joinEvidence > div { grid-template-columns: minmax(0, 1fr) auto; }
+  .joinEvidence > div b { grid-column: 1 / -1; grid-row: 2; }
   .joinEvents > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .joinList .historyRow > .tools { flex-shrink: 1; }
   .joinWizard .sectionHead .tools { flex-wrap: wrap; max-width: 100%; }
@@ -3184,3 +3184,13 @@ pre.context {
 @media (max-width: 960px) {
   .joinWizard .summary { max-height: none; }
 }
+
+.joinGuide {
+  display: inline-block;
+  color: var(--g);
+  font-size: 13px;
+  font-weight: 620;
+  text-underline-offset: 3px;
+  margin-left: 4px;
+}
+.joinGuide:hover { color: var(--deep); }

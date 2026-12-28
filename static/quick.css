@@ -1,0 +1,341 @@
+/* Three short paths in the configuration center. */
+.qStart {
+  padding: clamp(18px, 2vw, 30px);
+  margin-bottom: 20px;
+  container-type: inline-size;
+}
+.qSteps,
+.qSteps span,
+.qHelp h3,
+.qMore {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.qSteps {
+  gap: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.qSteps .active,
+.qHelp h3 {
+  color: var(--g);
+}
+.qSteps b,
+.qGoal i {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 12px;
+}
+.qSteps .active b,
+.qGoal[aria-pressed='true'] i {
+  color: white;
+  background: var(--g);
+  border-color: var(--g);
+}
+.qGoals,
+.qProjects {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 16px;
+}
+.btn.qGoal,
+.btn.qChoice,
+.btn.qProject {
+  height: auto;
+  min-width: 0;
+  border-radius: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  white-space: normal;
+  border-color: var(--line);
+  gap: 12px;
+  padding: 16px;
+  color: var(--ink);
+}
+.qGoal b,
+.qProject b {
+  display: block;
+  font-size: 16px;
+  letter-spacing: -0.25px;
+}
+.qGoal small,
+.qProject small,
+.qChoice small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.qGoal > svg {
+  width: 23px;
+  height: 23px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.qGoal i {
+  margin-left: auto;
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  border-color: #cbdad4;
+}
+.qStart .qGoal[aria-pressed='true'],
+.qWizard .qChoice[aria-pressed='true'] {
+  background: #edf9f3;
+  color: var(--g);
+  border-color: var(--g);
+}
+.qGoal[aria-pressed='true'] > svg {
+  color: var(--g);
+}
+.qTitle {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.qProjects {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.btn.qProject {
+  padding: 0;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  gap: 0;
+}
+.btn.qProject:hover:not(:disabled) {
+  box-shadow: 0 5px 16px #183f3410;
+  border-color: #96ccbb;
+  background: white;
+}
+.qProject .between {
+  padding: 12px 15px 14px;
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+.qProject .between svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.qArt {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  position: relative;
+}
+.qArt:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(#29574a22 0.8px, transparent 1px);
+  background-size: 12px 12px;
+  mask-image: linear-gradient(110deg, black, transparent 45%, transparent 60%, black);
+}
+.qArt img {
+  width: 115px;
+  height: 86px;
+  position: relative;
+}
+.qArt.java {
+  background: #fff5ec;
+}
+.qArt.site {
+  background: #eef6ff;
+}
+.qArt.python {
+  background: #f0f8f6;
+}
+.qArt.compose {
+  background: #f3f1ff;
+}
+.qShortcut {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.qMore {
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 0 0 18px;
+  color: var(--muted);
+  gap: 6px 18px;
+}
+.qMore .btn {
+  font-size: 13px;
+}
+.qWizard {
+  max-width: 1120px;
+}
+.qWizard .wizLayout {
+  align-items: start;
+}
+.qWizard .form,
+.qWizard .formcontent,
+.qWizard .qHelp {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qWizard .form[aria-busy='true'] {
+  opacity: 0.76;
+}
+.qWizard .formcontent > .fields {
+  margin-bottom: 0;
+}
+.qWizard .qHelp {
+  padding: 24px;
+}
+.qHelp > * + * {
+  margin-top: 14px;
+}
+.qHelp .joinGuide {
+  display: block;
+  margin: 14px 0 0;
+}
+.qWizard .qSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--light);
+  border: 1px solid var(--line);
+  padding: 4px;
+  border-radius: 10px;
+  gap: 4px;
+}
+.qSwitch .btn {
+  flex: 1 auto;
+  font-size: 13px;
+}
+.qSwitch .btn[aria-pressed='true'] {
+  color: var(--g);
+  background: white;
+  box-shadow: 0 1px 4px #0b3c3217;
+  font-weight: 600;
+}
+.qChoice {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.btn.qChoice {
+  justify-content: space-between;
+  padding: 12px 16px;
+}
+.qExtra summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 6px 0;
+}
+.qExtra[open] summary {
+  margin-bottom: 8px;
+}
+.qSample {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qWizard .formFoot {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qWizard .formFoot .btn {
+  white-space: normal;
+}
+@container (max-width:850px) {
+  .qGoals,
+  .qProjects {
+    gap: 10px;
+  }
+  .btn.qGoal {
+    padding: 12px;
+    gap: 8px;
+  }
+  .qGoal > svg,
+  .qProject .between svg {
+    display: none;
+  }
+  .qProject .between {
+    padding: 11px;
+  }
+  .qGoal b,
+  .qProject b {
+    font-size: 14px;
+  }
+}
+@container (max-width:650px) {
+  .qProjects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qGoals {
+    grid-template-columns: 1fr;
+  }
+  .qStart .qSteps {
+    display: none;
+  }
+  .qGoal > svg {
+    display: block;
+  }
+  .qArt {
+    height: 74px;
+  }
+  .qArt img {
+    width: 88px;
+    height: 68px;
+  }
+  .qProject .between {
+    padding: 10px;
+  }
+  .qTitle .joinGuide {
+    margin-left: 0;
+  }
+  .qTitle,
+  .qShortcut {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 540px) {
+  .qStart {
+    padding: 15px;
+  }
+  .qWizard .qSteps {
+    font-size: 12px;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  .qWizard .qSteps span {
+    gap: 5px;
+  }
+  .qWizard .qHelp {
+    padding: 18px;
+  }
+  .qMore {
+    gap: 5px 12px;
+  }
+}
+
+.qIdentity .fields,
+.qRuntime > .fields {
+  padding: 0 16px;
+}
+.joinSummary > .btn {
+  margin-right: 10px;
+}
+.joinSummary > .joinGuide {
+  display: block;
+  margin: 12px 0 0;
+}
+.joinList,
+.listing {
+  scroll-margin-top: 88px;
+}
+.qWizard .formcontent .qChoice,
+.joinWizard .formcontent .qChoice {
+  width: 100%;
+}

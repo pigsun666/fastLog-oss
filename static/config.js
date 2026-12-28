@@ -30,7 +30,6 @@ import {
   error,
   filterBar,
   filtered,
-  art,
   loader,
   S,
   sourceHost,
@@ -45,7 +44,8 @@ import {
   render,
   go,
 } from './common.js';
-import { joinList, joinAccess, recordOf } from './adoption.js';
+import { quickStart, editWebsite } from './quick.js';
+import { joinList, joinAccess, joinGuide, recordOf } from './adoption.js';
 import { evidenceAction, evidenceValue, policyCard, policyText, minimumTimeout } from './evidence.js';
 import {
   allowedHost,
@@ -121,32 +121,18 @@ function model() {
 export function applications() {
   return (
     head(
-      '应用',
-      '管理应用的部署目标、日志来源和发布规则。',
-      B('adopt', '接入已有项目', '', 'folder') + B('new', '新建应用', 'primary', 'plus')
+      '接入一个项目',
+      '从想做的事开始，保存前可以先核对。' + joinGuide(S.demo?.spec ? (S.demo.spec.kind === 'compose' ? 'compose' : 'start') : 'choose'),
+      (S.apps.length || S.adoptions?.length ? B('qList', '我的应用', 'link', 'apps') : '') +
+      B('new', '新建应用', '', 'plus')
     ) +
+    quickStart() +
+    '<div class="qMore"><span>完整设置</span>' +
+      B('adopt','接入已有项目','link','folder') +
+      B('setup:python','新建 Python 应用','link','terminal') +
+      B('setup:compose','新建 Compose 应用','link','cube') +
+    '</div>' +
     joinList() +
-    (!S.apps.length && !S.adoptions?.length
-      ? `<div class="intro"><div><strong>接入第一个应用</strong><p>可以管理已有服务或站点，也可以只接入日志和监控。</p>${B(
-          'nav:sources',
-          '仅添加日志来源' + ic('next', 15),
-          'link'
-        )}</div>${art()}</div>`
-      : '') +
-    `<div class="quickStart">${
-      B(
-        'setup:python',
-        '<div><b>新建 Python 应用</b><small>源码归档 · 独立虚拟环境</small></div>' + ic('next'),
-        'tile',
-        'terminal'
-      ) +
-      B(
-        'setup:compose',
-        '<div><b>新建 Compose 应用</b><small>预构建镜像 · 单服务更新</small></div>' + ic('next'),
-        'tile',
-        'cube'
-      )
-    }</div>` +
     (S.draft
       ? `<div class="draftBar">${ic('edit')}<span>未完成的草稿 · ${esc(
           S.draft.name || '新建应用'
@@ -165,7 +151,7 @@ export function appRows() {
         (a) =>
           `<div class="gridRow">${appName(a)}<div>${env(a)}</div><div>${mname(
             a
-          )}</div><div class="hostText">${esc(sourceHost(a.host).name)}</div><div>${
+          )}</div><div class="hostText">${esc(a.probe === 'url' ? a.url : sourceHost(a.host).name)}</div><div>${
             a.needs
               ? badge('待核实', 'amber')
               : a.publish
@@ -174,8 +160,8 @@ export function appRows() {
                 : esc(a.current || '尚未发布')
               : badge('未启用')
           }</div><div class="tools rowActions">${B('edit:' + a.id, '编辑', 'link')}${B(
-            (a.mode === 'none' ? 'adopt:' : 'open:') + a.id,
-            a.mode === 'none' ? (recordOf(a.id) ? '接入详情' : '继续接入') :
+            a.probe === 'url' ? 'nav:monitor' : (a.mode === 'none' ? 'adopt:' : 'open:') + a.id,
+            a.probe === 'url' ? '查看状态' : a.mode === 'none' ? (recordOf(a.id) ? '接入详情' : '继续接入') :
               a.mode === 'docker' ? '查看状态' : a.candidate ? '继续发布' : '去发布',
             'link'
           )}${B('extra:' + a.id, '', 'icon', 'more', 'aria-label="更多应用操作"')}</div></div>`
@@ -1126,6 +1112,7 @@ export async function configAction(k, id, param) {
       return checkConfig();
     case 'edit': {
       const item = S.apps.find((x) => x.id === id);
+      if (item?.probe === 'url') return editWebsite(item);
       const record = recordOf(id);
       if (record?.busy || ['manual', 'ready'].includes(record?.stage)) return go('adopt', id);
       if (item?.adoption) return editPermissions(item);

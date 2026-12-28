@@ -18,10 +18,17 @@ if ! .venv/bin/python -B -c 'from fastlog.app import create_app' >/dev/null 2>&1
 fi
 printf '选择本机演练项目  [1] Python 订单 API   [2] Docker Compose 商城 API\n'
 printf '直接回车使用 Python，退出按 Ctrl+C。请输入 1 或 2  '
+if [ "$(uname -s)" = Darwin ]; then
+    printf '\n也可输入 1c 或 2c 同时复制本次临时口令。\n'
+fi
 read -r choice
 case "$choice" in
-    2) kind=compose ;;
-    1|"") kind=python ;;
+    2|2c) kind=compose ;;
+    1|1c|"") kind=python ;;
     *) echo "未选择项目，已退出。"; exit 1 ;;
 esac
-exec .venv/bin/python -B scripts/demo_adoption.py "$kind"
+set -- "$kind"
+case "$choice" in
+    1c|2c) set -- "$@" --copy-token ;;
+esac
+exec .venv/bin/python -B scripts/demo_adoption.py "$@"

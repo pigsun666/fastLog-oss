@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>接入指引 · FastLog OSS</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="top">
+    <a class="brand" href="#start"><img src="mark.svg" alt="" width="29" height="29">FastLog <span>OSS</span></a>
+    <strong>接入指引</strong>
+    <form role="search" id="lookup">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input type="search" aria-label="查字段或提示" placeholder="查词，如「端口」" autocomplete="off" maxlength="60">
+    </form>
+  </div>
+</header>
+<div class="layout">
+  <aside>
+    <nav aria-label="指引目录">
+      <h2>第一次用</h2>
+      <a href="#start">快速上手与订单示例</a>
+      <a href="#watch">只看日志或运行状态</a>
+      <h2>接入自己的项目</h2>
+      <a href="#choose">不确定项目类型？</a>
+      <a href="#java">Java 服务怎么填</a>
+      <a href="#site">静态网页怎么填</a>
+      <a href="#python">Python 怎么填</a>
+      <a href="#compose">Docker Compose 怎么填</a>
+      <a href="#report">看懂识别结果</a>
+      <h2>识别之后</h2>
+      <a href="#trial">试运行与正式接管</a>
+      <a href="#release">发布、回退与交还</a>
+      <h2>随时查</h2>
+      <a href="#help">按钮灰了怎么办</a>
+      <a href="#words">字段速查</a>
+    </nav>
+    <label class="compact">切换指引<select aria-label="切换指引"></select></label>
+    <small>适用版本　v0.3.1<br>此页只做讲解，不连接业务服务。</small>
+  </aside>
+  <main tabindex="-1">
+    <section id="start">
+      <div class="kicker">第一次用　/　配置中心 → 应用</div>
+      <h1>你想先做什么？</h1>
+      <p class="lead">只想知道网站能不能打开，选<a href="#watch">看运行状态</a>。想找一条运行记录，选<a href="#watch">查看日志</a>。需要更新程序时再选「发布新版本」。</p>
+      <div class="choices guideTypes">
+        <a href="#java"><b>Java 服务</b><span>运行的是 .jar 文件</span></a>
+        <a href="#site"><b>静态网页</b><span>网站文件夹里有 index.html</span></a>
+        <a href="#python"><b>Python</b><span>直接运行 server.py 等程序</span></a>
+        <a href="#compose"><b>Docker Compose</b><span>用 compose.yaml 一起启动多个程序</span></a>
+      </div>
+      <p class="moreLink"><a href="#choose">不确定项目类型？看看文件夹里有什么 →</a></p>
+      <h2>第一次可以跟订单 API 练习</h2>
+      <p>打开 <code>Demo-Adoption.command</code>，选 <b>1</b>。用终端显示的本机地址和临时口令登录。这次只保存观察结果，不用开启 Docker 管理，也不会切换服务。</p>
+      <div class="lesson">
+        <div class="course">
+          <div class="overline">跟着做 <span>点步骤看示意</span></div>
+          <div id="steps">
+            <button type="button" aria-pressed="true"><i>1</i><span>核对订单示例</span></button>
+            <button type="button"><i>2</i><span>保存要查看的目录</span></button>
+            <button type="button"><i>3</i><span>识别正在运行的版本</span></button>
+            <button type="button"><i>4</i><span>先保存为仅观察</span></button>
+          </div>
+        </div>
+        <div class="example" aria-live="polite">
+          <article>
+            <div class="mock">
+              <div class="bar">配置中心　/　应用</div>
+              <div class="row"><strong>订单 API</strong><span class="mark">本机示例</span></div>
+              <div class="line"><span>项目类型</span><b>Python</b></div>
+              <div class="line"><span>项目位置</span><code>…/orders/legacy/…</code></div>
+            </div>
+            <p>演练登录后会进入示例。看到<b>订单 API</b>，核对它在本机，保留已填好的目录。要查服务名、启动文件等信息时再展开更多设置。</p>
+          </article>
+          <article>
+            <div class="mock">
+              <div class="bar">配置接入权限</div>
+              <div class="line"><span>已有项目根目录</span><code>…/orders/legacy</code></div>
+              <div class="line"><span>受管工作根目录</span><code>…/orders/managed</code></div>
+              <div class="line"><span>试运行、接管</span><b>先保持关闭</b></div>
+            </div>
+            <p>点<b>配置接入权限</b>。两个目录已自动填好，上面是原项目，下面留给以后存新版本。核对后点<b>保存接入权限</b>。这里的省略号代表临时路径，不用照抄。</p>
+          </article>
+          <article>
+            <div class="mock">
+              <div class="bar">选择来源　/　使用启动器填好的值</div>
+              <div class="line"><span>原业务版本</span><b>1.4.2</b></div>
+              <div class="line"><span>业务端口</span><b>本次随机分配的数字</b></div>
+              <div class="row"><span>检查路径　<code>/ready</code></span><span class="mark">自动识别</span></div>
+            </div>
+            <p>点<b>自动识别</b>。本机示例会询问是否运行 <code>status</code>，它用来查看哪个进程在运行。确认是本次示例后点<b>确认并识别</b>。真实项目的脚本需先由维护者核对。</p>
+          </article>
+          <article>
+            <div class="mock">
+              <div class="bar">核对结果</div>
+              <div class="line"><span>原业务版本</span><b>1.4.2</b></div>
+              <div class="line"><span>原进程</span><b>检查端口是否一致</b></div>
+              <div class="row"><span class="mark">保存为仅观察</span><span>准备试跑</span></div>
+            </div>
+            <p>对照启动器给出的原服务地址，核对<b>订单 API、端口、版本 1.4.2</b>。点<b>保存为仅观察</b>并确认。回「应用」能看到它，发布和启停仍关闭。第一次做到这里就够了。</p>
+          </article>
+          <div class="controls"><span id="count"></span><button type="button" id="back">上一步</button><button type="button" id="next">下一步 →</button><a href="#report" id="finish" hidden>看懂识别结果 →</a></div>
+        </div>
+      </div>
+      <details><summary>为什么没看到本机示例？</summary><p>演练有单独的临时控制台。请确认打开的是本次终端显示的地址。普通控制台只列出自己的项目。如果已经保存过草稿，就从「应用」里的接入记录继续，不用重复新建。</p></details>
+    </section>
+
+    <section id="watch">
+      <div class="kicker">第一次用　/　只查看</div>
+      <h1>看运行状态或查看日志</h1>
+      <p class="lead">从<b>配置中心 → 应用</b>进入。只看状态或日志，不用先准备程序包，也不用把服务交给 FastLog 管理。</p>
+      <h2>我只有网址</h2>
+      <ol>
+        <li>选<b>看运行状态 → 我只有网址</b>，填完整的公网网址，例如 <code>https://shop.example.com/health</code>。请换成你的真实地址。</li>
+        <li>点检查。只支持公网域名，HTTP 用 80，HTTPS 用 443。请用能直接打开的最终地址。不要带账号、密码、问号后的参数或井号后的内容。检查不会跟着跳转。</li>
+        <li>核对结果，取一个好记的名称并保存。去<b>运维监控</b>查看后续结果。网址能打开，只说明这个地址有响应，无法据此确定哪个程序在运行、当前版本是多少。</li>
+      </ol>
+      <details><summary>浏览器能打开，为什么这里检查失败？</summary><p>检查从运行 FastLog 的电脑发出。网站可能需要登录、跳转，或者只能在内网访问。请维护者提供可以直接返回成功结果的检查地址。不要为了监控把内网服务开放到公网。</p></details>
+      <h2>我知道是哪台机器和哪个端口</h2>
+      <p>选<b>看运行状态</b>和对应项目，核对电脑及服务实际使用的端口。检查地址是 <code>http://127.0.0.1:8000/ready</code> 时，端口填 <code>8000</code>，检查路径填 <code>/ready</code>。只知道端口能连上，还无法确认业务是否正常。</p>
+      <div class="tip">网站可能通过 Caddy 转到另一台电脑或另一个端口。请向维护者核对实际位置。不要照着网址猜端口，也不要把网址填进项目文件夹。</div>
+      <h2>我只想查看日志</h2>
+      <ol>
+        <li>选<b>查看日志</b>和对应的项目。选保存日志的电脑、账号和日志文件夹。远程电脑需要先在「服务器与账号」登记。</li>
+        <li>试读日志，看看时间和内容能否对上。如果读不到，请检查有没有新记录、选的文件夹对不对、账号能否读取。</li>
+        <li>确认后保存日志来源，去<b>日志查看</b>选择它。只登记允许查看的专用目录，避免把其他服务的日志一起开放。</li>
+      </ol>
+      <details><summary>还想把日志和状态放在一起？</summary><p>通过完整的新建应用表单选择「仅日志与监控」，关联已有日志来源，并按需开启持续监控。知道检查路径时选 HTTP 2xx，只需要判断端口能否连上时选 TCP 端口。</p></details>
+      <a class="forward" href="#choose">我还想接入项目目录 →</a>
+    </section>
+
+    <section id="choose">
+      <div class="kicker">接入自己的项目　/　先看文件夹</div>
+      <h1>我不确定该选哪种项目</h1>
+      <p class="lead">打开项目文件夹，看看有哪些文件。一个项目可以同时有好几种文件，最后要按平时使用的启动方式来选。</p>
+      <div class="choices guideTypes">
+        <a href="#java"><b>Java 服务</b><span>运行的是 .jar 文件</span></a>
+        <a href="#site"><b>静态网页</b><span>网站文件夹里有 index.html</span></a>
+        <a href="#python"><b>Python</b><span>直接运行 server.py 等程序</span></a>
+        <a href="#compose"><b>Docker Compose</b><span>用 compose.yaml 一起启动多个程序</span></a>
+      </div>
+      <h2>我有项目目录，想让 FastLog 帮我找</h2>
+      <ol>
+        <li>在<b>配置中心 → 应用</b>选用途，点<b>用目录自动识别</b>。这条路适用于 Python 和 Docker Compose。Java 和静态网页直接选上面的对应入口。</li>
+        <li>选项目所在的电脑和账号，填实际项目文件夹，例如 <code>/srv/orders/app</code>。如果提示不允许查看，先在「配置接入权限」核对账号和允许查看的范围。只打开需要的目录。</li>
+        <li>先看找到了哪些文件。看到多个程序，选择自己要看的那一个。需要检查状态时，再填实际端口和检查路径。目录里的文件只能说明这里放了什么，还不能证明服务正在运行。</li>
+        <li>只看状态，核对后保存就够了。要发布时，先保存接入草稿，再核对原程序怎么启动、怎样恢复。检查目录和保存草稿都不会切换版本。</li>
+      </ol>
+      <details><summary>同一个目录里有 Python 和 Compose，怎么选？</summary><p>平时用 Compose 启动这组程序就选 Docker Compose。直接运行 Python 文件就选 Python。只有 Dockerfile 还不能证明用了容器。不清楚时先向维护者确认。</p></details>
+      <details><summary>连目录都不知道，怎么问原来的维护者？</summary><p>可以直接问「这个服务在哪台机器、哪个文件夹？平时怎么启动？能用哪个端口和路径检查运行状态、查看当前版本？」不用提供密码、密钥、环境文件正文或含密钥的启动命令。</p></details>
+      <a class="forward" href="#report">已经有识别结果了 →</a>
+    </section>
+
+    <section id="java">
+      <div class="kicker">接入自己的项目　/　Java</div>
+      <h1>Java 服务，怎么找到正在用的程序？</h1>
+      <p class="lead">以会员服务为例。只想确认会员服务能否访问，先<a href="#watch">检查服务地址</a>。要更新程序，选<b>发布新版本 → Java</b>，准备好正在使用的 .jar 文件位置和启动方式。</p>
+      <h2>按平时的启动方式填</h2>
+      <div class="diagram">
+        <div><span>Windows 服务名</span><code>MemberService</code></div>
+        <div class="nested"><span>正在使用的文件</span><code>C:\apps\member\member.jar</code></div>
+        <div><span>Linux 系统服务名</span><code>member.service</code></div>
+        <div class="nested"><span>正在使用的文件</span><code>/srv/member/member.jar</code></div>
+      </div>
+      <ol>
+        <li>选服务所在的电脑。Windows 选本机，在「服务」里打开该服务的属性，找<b>服务名称</b>。用 WinSW 注册过的服务也这样填，无需上传 XML。Linux 上已装好的系统服务选 systemd，填完整服务名。</li>
+        <li>填<b>在线 JAR 绝对路径</b>，也就是现在启动时实际用的文件，从盘符或 <code>/</code> 开始写到文件名。不要选备份文件或电脑上刚下载的新版。</li>
+        <li>核对允许上传的文件名，按需关联日志和检查地址。保存后原程序继续运行。发布新版本前还要核对应用和系统的发布开关。</li>
+      </ol>
+      <details><summary>Linux 上用自己的更新脚本怎么办？</summary><p>选 Shell 脚本。除在线文件外，还要填单独接收新文件的位置，如 <code>/srv/incoming/member.jar</code>，以及已有更新脚本，如 <code>/srv/member/update.sh</code>。先请维护者确认这个脚本能备份、替换、重启和恢复程序。两个 JAR 路径必须分开。</p></details>
+      <details><summary>我平时只在命令行启动 Java</summary><p>如果还没有已注册的服务或可用的更新脚本，先看运行状态和日志。请维护者确认停止、启动和恢复步骤后，再开发布。</p></details>
+      <h2>怎么更新和退回？</h2>
+      <p>在<b>发布控制台</b>选择这个应用，上传新版 JAR，点「预检并预览」。核对电脑、服务名和文件路径。点「确认发布」才会切换，期间可能短暂中断。更新后检查实际服务地址和日志。</p>
+      <div class="tip warning">需要退回时，先看任务记录里的备份和恢复结果。可以按原规则重新发布已核对的旧包。脚本更新由原脚本负责恢复，结果不明时请先核实现场。</div>
+      <a class="forward" href="#watch">只接入运行状态或日志 →</a>
+    </section>
+
+    <section id="site">
+      <div class="kicker">接入自己的项目　/　静态网页</div>
+      <h1>静态网页，怎么更新公司官网？</h1>
+      <p class="lead">只想知道首页能否打开，先<a href="#watch">填网站地址</a>。要换网页内容，选<b>发布新版本 → 静态网页</b>。发布会替换网站文件，不改域名，也不重启提供网页的程序。</p>
+      <h2>先分清两个位置</h2>
+      <div class="diagram">
+        <div><span>服务器上的网站文件夹</span><code>/var/www/company</code></div>
+        <div class="nested"><span>现在的首页</span><code>/var/www/company/index.html</code></div>
+        <div><span>准备上传的新版压缩包</span><code>company-web.zip</code></div>
+        <div class="nested"><span>压缩包里的首页</span><code>dist/index.html</code></div>
+      </div>
+      <ol>
+        <li>选网站所在的电脑。已有网站选<b>替换已有站点</b>，只填这个网站独用的文件夹。不要选上级目录，否则会影响同一目录里的其他内容。</li>
+        <li>选 ZIP 或 TAR.GZ 格式，设置允许上传的文件名。例子里首页在压缩包的 <code>dist</code> 里，入口选 <code>dist</code>。首页就在包的第一层时用 <code>.</code>。找到多个首页时，请核对哪个才是网站入口。</li>
+        <li>在<b>保留文件和目录</b>里按实际情况填写 <code>uploads</code>（用户上传的目录）、<code>env.js</code>（网站设置文件）。路径从网站文件夹内开始写。保存规则后，旧网站仍照常显示。</li>
+      </ol>
+      <div class="tip warning">发布时，保留项优先使用服务器上的原内容。没有列入保留、又不在新版压缩包里的旧文件会被删除。请先备份重要资料。</div>
+      <h2>预览里重点看什么？</h2>
+      <p>在<b>发布控制台</b>上传压缩包，点「预检并预览」。逐项看新增、替换、移除和保留的内容。确认目标和范围后再点「确认发布」。切换目录时可能短暂打不开，完成后检查首页、图片和链接。</p>
+      <details><summary>想建一个全新网站，或者没找到 index.html？</summary><p>完整表单里选「首次建站」，填已经存在的父目录和要新建的子目录名。压缩包要包含打包好的网页文件，至少有一个 index.html。只有源代码时请先让开发者生成网页包。</p></details>
+      <details><summary>发错了怎么退回？</summary><p>可以重新发布上一次的网页包，按当前保留规则预览。Windows 本机如有可恢复的历史备份，恢复整个目录也会还原当时保留的文件。用户刚上传的内容可能受影响，操作前先核对差异。</p></details>
+      <a class="forward" href="#watch">查看网站访问记录和状态 →</a>
+    </section>
+
+    <section id="python">
+      <div class="kicker">识别自己的项目　/　Python</div>
+      <h1>Python 项目，第一遍填什么？</h1>
+      <p class="lead">在<b>配置中心 → 应用</b>选用途，再选<b>Python</b>。以直接运行 <code>server.py</code> 的订单服务为例，下面的路径和端口要换成你自己的。</p>
+      <div class="tip">在「配置接入权限」里选主机和账号，先保存<b>已有项目根目录</b>。只识别 Python 时，试运行、接管和 Docker 管理可以保持关闭。</div>
+      <h2>先找到订单服务</h2>
+      <ol>
+        <li>选电脑和账号，填有 <code>server.py</code>、<code>main.py</code> 或 <code>app.py</code> 的项目文件夹。只想<a href="#watch">看日志</a>时，选保存日志的文件夹。</li>
+        <li>检查目录。如果找到程序文件，还要用正在运行的服务地址核对状态。比如启动记录里写着 <code>127.0.0.1:8000</code>，这里的 <code>8000</code> 就是端口。</li>
+        <li>只想看是否在线，核对检查路径、试过能访问后保存。想发布，先存为接入草稿，按下面的例子核对原来如何启动。需要补充的内容可以在更多设置里找。</li>
+      </ol>
+      <h2>准备发布时，先分清目录</h2>
+      <div class="diagram">
+        <div><span>授权范围 · 已有项目根目录</span><code>/srv/orders</code></div>
+        <div class="nested"><span>有 server.py 的文件夹 · 已有项目目录</span><code>/srv/orders/app</code></div>
+        <div class="nested"><span>有 start、stop、status 的文件夹 · 原固定脚本目录</span><code>/srv/orders/bin</code></div>
+      </div>
+      <p>第一项限制 FastLog 可以检查的项目范围。第二项告诉它到哪里找代码。原脚本单独放在源码目录外。没有脚本时不要照填第三项。</p>
+      <h2>对照启动方式和服务地址</h2>
+      <p>假设项目在上面的 app 目录中，用 <code>/usr/bin/python3 server.py 8000</code> 启动，检查地址是 <code>http://127.0.0.1:8000/ready</code>。</p>
+      <dl>
+        <dt>应用名称 / 应用 ID</dt><dd>例如「订单接口」和 <code>orders-api</code>。ID 是你取的短名字。环境选真实环境，主机和账号与上面的授权一致。</dd>
+        <dt>项目类型</dt><dd>清楚启动方式就选 <b>Python</b>。不确定可先用「自动识别」。同时看到 Python 和 Compose 时，按实际启动方式选择。</dd>
+        <dt>业务端口 / HTTP 就绪路径</dt><dd>分别填 <code>8000</code> 和 <code>/ready</code>。如果项目用的是 <code>/health</code>，就填它。这里填的路径应当能直接返回成功响应。</dd>
+        <dt>原业务版本 / 版本接口路径</dt><dd>填正在运行的版本，如 <code>1.4.2</code>。有版本接口才保留 <code>/version</code>。原版本留空时会尝试读 <code>VERSION</code> 文件或版本接口。没有接口可以清空路径并手填版本用于识别，但 Python 正式接管必须有可核实的版本接口。</dd>
+        <dt>项目入口 / 解释器路径</dt><dd>展开 Python 设置，入口是 <code>server.py</code>，解释器是运行这个文件的 <code>/usr/bin/python3</code>。核对目标机器的实际值。示例命令最后跟了端口数字，所以勾选「入口接收端口参数」。</dd>
+      </dl>
+      <h2>哪些可以先不填？</h2>
+      <p>第一次只想识别，先跳过受管目录、两组启停配置和试验镜像的调整。没有第三方依赖才选「仅标准库」。有依赖且暂时拿不到锁文件时，先保留观察。<b>不确定是否会写数据时，不勾选「无状态服务」。</b></p>
+      <details><summary>准备接管时，再看目录、脚本和 systemd</summary>
+        <p>要把新版本放在独立位置，例如「受管工作根目录」填 <code>/srv/managed</code>，「受管应用目录」填 <code>/srv/managed/orders</code>。受管根要和原项目根分开，不能互相包含。</p>
+        <p>脚本启动要有原来和接管后两套固定的 <code>start</code>、<code>stop</code>、<code>status</code>。只有审阅后才授权读取状态。用 Linux 服务启动时，按实际情况选择系统级或当前账号用户级，提供原服务名和已预装、尚未启动且未启用自启的新服务名。不要混填两种方式。</p>
+        <p>需要核对源码里的 <code>VERSION</code> 与在线版本一致。当前直接接管支持单实例、直接执行 Python 文件的 HTTP 服务。如果用 Gunicorn 或 Uvicorn 命令启动、多个进程或临时手工启动，先保留观察，别把命令整行填进「项目入口」。</p>
+      </details>
+      <details><summary>有 requirements.txt 或 pyproject.toml 怎么办？</summary><p>这说明项目可能需要额外的库。准备试跑前找维护者提供已核验的 <code>requirements.lock</code> 和与平台匹配的离线安装包。选择「哈希锁定清单」，程序默认找源码里的 <code>wheels</code> 目录，也能指定授权范围内的其他目录。只把 requirements.txt 改名没有用。</p></details>
+      <a class="forward" href="#report">下一步 · 看懂识别结果 →</a>
+    </section>
+    <section id="compose">
+      <div class="kicker">识别自己的项目　/　Docker Compose</div>
+      <h1>一组容器里，该选哪一个？</h1>
+      <p class="lead">在<b>配置中心 → 应用</b>选用途，再选<b>Docker Compose</b>。以商城项目 <code>shop</code> 为例。顾客下单用 <b>api</b>，发通知用 <b>worker</b>，保存订单用 <b>db</b>。每个项目的名字可能不同。</p>
+      <h2>只选这次要看的程序</h2>
+      <ol>
+        <li>在「配置接入权限」里核对电脑、账号和允许查看的项目目录。只查公网网址或文件日志，可以直接<a href="#watch">按这条路线做</a>，无需查容器。</li>
+        <li>填启动商城时使用的文件夹，例如 <code>/srv/shop</code>，里面一般有 <code>compose.yaml</code> 或 <code>docker-compose.yml</code>。检查目录，找到这一组程序。</li>
+        <li>要查实际运行的容器，需在「系统与访问」中授权 Docker 管理。远程主机还需单独授权 Docker。先请维护者确认允许查看的范围。</li>
+        <li>要查看顾客下单的服务，选 <b>api</b>。只想看状态，核对访问地址再保存。要发布，先保存接入草稿，核对时只选这个程序，不要把后台任务或数据库一起更新。</li>
+      </ol>
+      <h2>看懂「选择服务」</h2>
+      <div class="diagram">
+        <div><span>示例 · shop / api</span><code>18080 → 8080/tcp</code></div>
+        <div class="nested"><span>服务器对外提供的端口 · 业务端口</span><code>18080</code></div>
+        <div class="nested"><span>容器里应用监听的端口 · 容器内 HTTP 端口</span><code>8080</code></div>
+      </div>
+      <p>在上面的例子里，从服务器外面检查时填 <b>18080</b>。只有一对匹配端口时会自动带入。完整识别时出现多个服务，可以在正确的一行点<b>选择服务</b>，再点<b>自动识别</b>。一个服务有多组端口时，按项目实际的 HTTP 映射填一对。端口数字本身不能证明用途。</p>
+      <details><summary>版本、检查地址和启动文件怎么填？</summary>
+        <p>把 <code>/ready</code> 换成真实的健康检查路径。有 <code>/version</code> 接口时可让系统读取版本，没有就清空路径，填当前业务版本。仓库名、镜像编号和业务版本要分开看。</p>
+        <p>原文件顺序就是启动时依次加载的配置文件，如 <code>compose.yaml, compose.prod.yaml</code>。末位覆盖文件单独填写。若原来指定了环境文件或 Profiles，需要另行核对，不能假定已自动找全。只填文件引用，不要粘贴环境变量或密码。</p>
+      </details>
+      <details><summary>我看到「只登记」或「同版重建」，区别是什么？</summary><p>已经用合规的末位文件固定镜像时，只登记管理关系。否则正式接管可能按相同镜像重新创建选中的容器，期间可能短暂停服。识别本身不会重建。带业务挂载、多副本、动态构建或特殊命令的服务先留在观察。现阶段试验还要求镜像里有可用的 Python。</p></details>
+      <a class="forward" href="#report">下一步 · 看懂识别结果 →</a>
+    </section>
+
+    <section id="report">
+      <div class="kicker">核对结果　/　先看结论</div>
+      <h1>识别完成，下一步点什么？</h1>
+      <p class="lead">先核对选中的服务、实际端口和当前版本。长串的编号可以先略过。</p>
+      <dl>
+        <dt>从文件找到</dt><dd>文件夹里有这个程序。还要看它是否正在运行，不要把文件里的版本当成正在用的版本。</dd>
+        <dt>从运行服务确认</dt><dd>检查地址返回了结果。只确认能访问时，版本可能仍然未知。看到版本号时，再和维护者给出的当前版本核对。</dd>
+        <dt>等你确认</dt><dd>检查路径、端口或启动方式还不确定。先问维护者，用实际值补全后再检查。示例中的 <code>/ready</code> 和 <code>/version</code> 需要按你的服务调整。</dd>
+      </dl>
+      <h2>想继续试跑或交给 FastLog 管理？</h2>
+      <div class="decision">
+        <h2>你看到了什么？</h2>
+        <div id="outcomes">
+          <button type="button" aria-pressed="true">接管条件未齐</button>
+          <button type="button">试运行受阻</button>
+          <button type="button">具备接管条件</button>
+          <button type="button">待核实</button>
+        </div>
+        <div id="answers" aria-live="polite">
+          <article><h3>先保存为仅观察</h3><p>服务可以继续按原方式运行。看「需要补充的条件」，例如缺少原启停脚本，就找维护者核对。若同时显示「可试运行」，可以另做隔离测试，仍不能直接正式接管。</p></article>
+          <article><h3>点「修改来源」查缺了什么</h3><p>看具体原因。端口不唯一就先选中实际提供网页的服务，缺少依赖就先核对安装包。若目标有数据卷或依赖真实写入，请保留观察，不要为通过检查移除挂载。</p></article>
+          <article><h3>想继续测试，点「准备试跑」</h3><p>识别只说明当前条件符合。还要单独授权、试跑通过、准备同版本，再确认正式接管。只想查看状态，选「保存为仅观察」即可。</p></article>
+          <article><h3>先停止重复操作</h3><p>服务可能已切换，但记录没有写完。打开「接入记录」查看最后一步，核对实际进程或容器及版本，再由维护者点「核实现场」。无法确认时保留现场，别重复接管或重新发布。</p></article>
+        </div>
+      </div>
+      <h2>为什么「可试运行」和「接管条件未齐」能同时出现？</h2>
+      <p>假设代码能在临时环境启动，但系统还不知道怎么停下原服务、再把它启动回来。此时可以试跑副本，不能接手原服务。两项结论回答的是不同的问题。</p>
+      <dl>
+        <dt>只想先看</dt><dd>点<b>保存为仅观察</b>。之后可从「应用 → 已有项目接入」继续，不用新建第二个 ID。</dd>
+        <dt>服务或端口不对</dt><dd>点<b>修改来源</b>，核对后重新识别。不要在错误的目标上继续试跑或接管。</dd>
+        <dt>不确定是否无状态</dt><dd>先不勾选。确认新开一份会不会重复发消息、扣款、处理订单或写文件。真实项目由维护者确认，不能靠识别结果代替。</dd>
+      </dl>
+      <a class="forward" href="#trial">下一步 · 试运行与正式接管 →</a>
+    </section>
+
+    <section id="trial">
+      <div class="kicker">识别之后　/　同一个版本</div>
+      <h1>试跑和接管，哪一步会影响线上？</h1>
+      <p class="lead">试跑只启动临时副本。准备正式基线会写入准备材料，原服务继续运行。<b>正式接管</b>才可能短暂停服。</p>
+      <h2>先试跑一份副本</h2>
+      <ol>
+        <li>如有未保存的表单，先保存草稿。在「系统与访问」打开<b>允许 Docker 管理</b>，检查并保存。Python 的隔离试跑也用 Docker。确认目标机已备好所需镜像。</li>
+        <li>在「配置接入权限」核对主机和项目目录，仅开启<b>允许隔离试运行</b>并保存。回「应用 → 已有项目接入 → 继续接入」。如有需要，重新识别。</li>
+        <li>点<b>准备试跑 → 预览试运行</b>。核对地址和版本后确认。检查结束会回收副本，自行停止或刷新也可以回接入记录看进度。</li>
+      </ol>
+      <div class="tip">试验使用空数据，不挂载业务目录，也不连接外部网络。最长 15 分钟，成功报告可用 24 小时。通过只表示副本通过了这些检查，真实数据库和消息队列还没验证。</div>
+      <h2>确认可以停启原服务，再接管</h2>
+      <ol>
+        <li>先明确谁负责启动、原来如何恢复、是否有计划任务和数据写入。确认维护时间和备份。正式站点有任何一项不清楚就先停在观察。</li>
+        <li>在「配置接入权限」单独打开<b>允许接管当前版本</b>。应用要满足接管条件。点<b>检查接管条件 → 准备正式基线</b>并确认。这里准备的是当前版本 A。</li>
+        <li>点<b>预览正式接管</b>，检查影响范围和恢复方式。首次接管会先备份控制台配置并启用 v3。生产环境需要输入应用 ID。确认执行后，核对原地址仍是版本 A。</li>
+      </ol>
+      <p>原版本接管成功后，业务发布和独立启停仍然关闭。只需要接管当前版本，可以先停在这里。</p>
+      <a class="forward" href="#release">下一步 · 发布新版或交还 →</a>
+    </section>
+
+    <section id="release">
+      <div class="kicker">识别之后　/　管理已接管的服务</div>
+      <h1>发布新版、退回旧版，还是交还？</h1>
+      <p class="lead">以订单 API 为例，接管时运行 1.4.2。想更新代码就用发布控制台，想换回原来的启动方式就到接入记录。</p>
+      <h2>发布一次新版</h2>
+      <ol>
+        <li>接管完成后点「配置应用权限」，开启该应用的发布权限。再到「系统与访问」开启业务发布。两处都需要保存，独立服务启停可保持关闭。</li>
+        <li>进「发布控制台」。订单示例上传终端给出的 <code>orders-1.5.0.zip</code> 并填 <code>1.5.0</code>。Compose 示例则使用终端给出的目标镜像和版本 <code>3.13</code>。</li>
+        <li>点<b>发布预检 → 准备候选版本</b>。显示「候选已就绪」时，订单 API 应仍为 1.4.2。</li>
+        <li>点<b>预览切换 → 确认切换</b>。等检查通过，再到启动器给出的原服务版本地址验证 1.5.0。</li>
+      </ol>
+      <h2>想要哪种结果？</h2>
+      <dl>
+        <dt>放弃候选</dt><dd>还没切换，不想发这次新版了。在线版本保持原样。</dd>
+        <dt>退回上一版</dt><dd>已经发了 1.5.0，想退回 1.4.2。点「退回上一版」，核对后确认。FastLog 继续管理服务。</dd>
+        <dt>撤销接管</dt><dd>想恢复接管前的启动方式。接管后 7 天内，处理候选并逐次退回接管时的版本，再从「接管与交还」选择撤销。原入口要能恢复。</dd>
+        <dt>解除管理，保留运行</dt><dd>保持现在的版本和启动方式，由其他维护者接手。必须保留服务仍在用的目录、脚本、单元或 Compose 覆盖文件。</dd>
+      </dl>
+      <div class="tip warning">退回代码或镜像不会撤销真实订单、数据库写入或上传文件。结果显示「待核实」时先核对实际运行情况，别重复切换。</div>
+      <a class="forward" href="#help">查找卡住的原因 →</a>
+    </section>
+    <section id="help">
+      <div class="kicker">随时查　/　按页面提示查找</div>
+      <h1>卡在哪一步？</h1>
+      <p class="lead">展开最接近的提示。也可以在上方搜一个词，例如「端口」「目录」「基线」。</p>
+      <details><summary>只有网址，或者提示地址不能检查</summary><p>请用能直接打开的公网域名，不带登录信息、查询参数或跳转。内网程序用已登记的电脑和实际端口检查。<a href="#watch">看运行状态怎么填</a></p></details>
+      <details><summary>找不到 Java 服务名或网页首页</summary><p>Windows 可从服务属性里找名称，Linux 请确认现有服务或脚本。网页包需包含 index.html。对照<a href="#java">Java 示例</a>或<a href="#site">静态网页示例</a>检查位置。</p></details>
+      <details><summary>不知道选自动识别、Python 还是 Compose</summary><p>看平常怎么启动。直接运行 Python 文件或由 Linux 服务启动它，选 Python。由 Compose 启动容器，即使代码是 Python 也选 Docker Compose。只有 Dockerfile 不能证明服务在容器里运行。不知道时先用自动识别，查到两类线索后再核实，别同时填两套启动方式。</p></details>
+      <details><summary>提示超出授权根目录，或者找不到项目</summary><p>先对照「配置接入权限」里的主机、账号与原项目根。项目目录和原脚本都要在授权范围内，受管目录在单独的受管根内。不要填相对路径、软链接或网址。Compose 要核对当前运行容器记录的项目目录。</p></details>
+      <details><summary>看到多个容器，点了「选择服务」仍没结果</summary><p>该按钮只把服务信息填回表单。核对主机端口和容器内端口后，再点一次「自动识别」。如果看到的是数据库或后台任务，先找实际对外的接口服务。<a href="#compose">看一组端口示例</a></p></details>
+      <details><summary>就绪检查不通过、HTTP 503 或版本不一致</summary><p>先确认这里用的是应用自己的端口和路径，<code>/ready</code> 与 <code>/version</code> 只是示例。503 表示服务尚未就绪。版本要对照当前在线版本。若发生在发布后，到任务记录核对是否已恢复，并从原地址复查，不要直接再发一次。</p></details>
+      <details><summary>找不到解释器、requirements.lock 或 wheel</summary><p>请维护者核对运行该项目的 Python 程序路径。依赖第三方库时要核对完整锁文件和离线安装包。不要为跳过错误改成「仅标准库」。<a href="#python">看 Python 填写示例</a></p></details>
+      <details><summary>「准备试跑」或「预览试运行」点不了</summary><p>前者先看识别报告里缺哪些条件。后者再看目标账号、项目目录、Docker 管理和「允许隔离试运行」是否匹配。远程 Docker 还需主机授权。Python 试跑要有匹配的本机镜像。仅观察可以跳过这一步。</p></details>
+      <details><summary>「准备正式基线」不能点，或报告已过期</summary><p>先核对「允许接管当前版本」、恢复入口和无状态条件。试跑报告有效 24 小时，环境、文件或策略变化后需重新核对。已准备时先「放弃准备」再重试。仅 10 分钟确认单过期且报告仍有效时，重新预览即可。</p></details>
+      <details><summary>已接管，为什么还不能发布？</summary><p>发布需要「系统与访问」中的全局业务发布和当前应用的发布权限同时开启。Compose 还需 Docker 管理权限。已有候选则先处理候选。出现「待核实」时先核对现场。</p></details>
+      <details><summary>撤销接管是灰色的，或显示待核实</summary><p>看是否有候选未处理、版本还没退回原基线，或已经超出 7 天。若已超期，先安排维护者接手，再评估「解除管理，保留运行」。处于「待核实」时先检查实际服务和任务记录，不要重复启停。<a href="#release">比较三种交还和回退操作</a></p></details>
+    </section>
+
+    <section id="words">
+      <div class="kicker">随时查　/　页面原词对照</div>
+      <h1>这个词是什么意思？</h1>
+      <p class="lead">用页面顶部搜字段名。识别出来的长串编号都由程序核对，不用手抄。</p>
+      <h2>看位置和运行状态</h2>
+      <dl>
+        <dt>自动识别</dt><dd>在指定目录里找项目，再核对运行线索。你仍需要告诉它去哪台主机、哪个文件夹找。</dd>
+        <dt>已有项目根目录 / 已有项目目录</dt><dd>前者限定允许查看的范围，后者指向实际项目文件夹。<a href="#python">看目录示例</a></dd>
+        <dt>受管工作根目录 / 受管应用目录</dt><dd>前者限定 FastLog 存新版本的范围，后者是其中给这个 Python 应用用的位置。要和原项目分开。</dd>
+        <dt>业务端口 / HTTP 就绪路径</dt><dd>地址 <code>http://127.0.0.1:8000/ready</code> 中，<code>8000</code> 是端口，<code>/ready</code> 是检查应用能否接收请求的路径。</dd>
+        <dt>版本接口 / 原业务版本</dt><dd>接口路径可能是 <code>/version</code>，返回的 <code>1.4.2</code> 才是现在的业务版本。与 FastLog 自己的版本号无关。</dd>
+        <dt>PID / 运行身份 / 识别指纹</dt><dd>PID 是正在运行的进程编号。运行身份帮助程序确认是同一对象。指纹帮助发现项目在识别之后有没有变化。</dd>
+        <dt>无状态服务</dt><dd>重建实例后不丢业务数据。这里还要确认另起一份不会重复执行定时任务、消费消息或产生真实写入。不清楚就先别勾。</dd>
+      </dl>
+      <h2>看启动方式</h2>
+      <dl>
+        <dt>WinSW / 在线 JAR</dt><dd>WinSW 可以把 Java 程序注册成 Windows 服务。在线 JAR 指正在用的程序文件。<a href="#java">看服务名和路径示例</a></dd>
+        <dt>站点入口 / 保留项</dt><dd>入口是压缩包里放首页的目录。保留项是更新时需要留下的服务器原文件或目录。<a href="#site">看首页和上传目录示例</a></dd>
+        <dt>解释器路径 / 项目入口</dt><dd>在 <code>/usr/bin/python3 app.py</code> 里，前者是运行 Python 的程序，后者是要运行的代码文件。</dd>
+        <dt>systemd 单元 / 作用域</dt><dd>Linux 管理服务的登记名称，例如 <code>orders.service</code>。系统级由系统管理，用户级由指定账号管理。同名也要分清。</dd>
+        <dt>固定脚本 / status</dt><dd>固定放在版本目录外的启停和状态查询文件。允许读取脚本状态会执行 <code>status</code>，只对审阅过的脚本授权。</dd>
+        <dt>标准库 / wheel / 哈希锁定清单</dt><dd>标准库是 Python 自带的功能，wheel 是额外库的安装包。锁定清单记录允许安装的具体版本和校验值。</dd>
+        <dt>试验镜像 / 隔离运行器</dt><dd>用来启动临时副本的环境。Python 试跑用匹配的本地镜像，Compose 试跑用原服务的镜像。</dd>
+        <dt>项目名 / 目标服务 / 旁路成员</dt><dd>商城可以是一组服务组成的项目。要更新的 api 是目标服务，同组不应被改动的 worker 等是旁路成员。</dd>
+        <dt>原文件顺序 / 末位覆盖文件</dt><dd>Compose 按顺序合并配置。最后加载的小文件用来固定要运行的镜像，不要在前面的文件列表里重复填。</dd>
+        <dt>Profiles / 环境文件引用</dt><dd>前者选择额外启用的服务组，后者是启动时指定的配置文件名。按原启动方式核对，别粘贴密码或文件正文。</dd>
+        <dt>镜像仓库 / 标签 / 摘要 / 平台</dt><dd>仓库是镜像来源，标签是可变版本名，摘要是精确标识镜像内容的编号。平台表示运行环境，例如 <code>linux/amd64</code>。</dd>
+      </dl>
+      <h2>看发布进度</h2>
+      <dl>
+        <dt>仅观察 / 隔离试运行</dt><dd>仅观察只登记信息和监控。试运行会另外启动副本，检查完自动回收。</dd>
+        <dt>正式基线 / 候选版本</dt><dd>基线是接管时已经在用的老版本 A。候选是准备好、还没上线的新版本 B。</dd>
+        <dt>接管 / 发布 / 撤销接管</dt><dd>接管改变谁负责运行同一版本。发布改变正在运行的版本。撤销接管把服务交还原启动方式。<a href="#release">看操作区别</a></dd>
+      </dl>
+    </section>
+    <section id="results" hidden>
+      <div class="kicker">接入指引　/　搜索</div>
+      <h1>搜索结果</h1>
+      <p id="summary" role="status"></p>
+      <div id="matches"></div>
+      <button id="clear" type="button">清空搜索，返回指引</button>
+    </section>
+    <noscript>下方内容可直接阅读。开启 JavaScript 可使用分步演示和搜索。</noscript>
+  </main>
+</div>
+</body>
+</html>

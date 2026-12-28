@@ -1,5 +1,6 @@
 """Package a committed source snapshot from this repository only."""
 
+import base64
 import hashlib
 import re
 import subprocess
@@ -22,6 +23,30 @@ TOP = {
     "Start-FastLog-OSS.command",
     "Demo-Adoption.command",
 }
+
+
+def standalone_guide(archive, prefix):
+    """Use the exact archived guide sources. No runtime or web server required."""
+
+    def source(name):
+        return archive.read(f"{prefix}/static/{name}").decode("utf-8")
+
+    html = source("guide.html")
+    icon = base64.b64encode(source("mark.svg").encode()).decode("ascii")
+    for old, replacement in [
+        ('href="mark.svg"', f'href="data:image/svg+xml;base64,{icon}"'),
+        ('src="mark.svg"', f'src="data:image/svg+xml;base64,{icon}"'),
+        (
+            '<link rel="stylesheet" href="guide.css">',
+            f"<style>{source('guide.css')}</style>",
+        ),
+        ('<script src="guide.js" defer></script>', ""),
+        ("</body>", f"<script>{source('guide.js')}</script></body>"),
+    ]:
+        if html.count(old) != 1:
+            raise ValueError(f"Guide template changed: {old}")
+        html = html.replace(old, replacement)
+    return html
 
 
 def build():
@@ -48,6 +73,8 @@ def build():
     with zipfile.ZipFile(dest) as z:
         assert z.testzip() is None
         assert all(prefix + "/" + n in z.namelist() for n in names)
+        guide = dest.with_name(prefix + "-接入指引.html")
+        guide.write_text(standalone_guide(z, prefix), encoding="utf-8")
     digest = hashlib.sha256(body).hexdigest()
     dest.with_suffix(".zip.sha256").write_text(
         digest + "  " + dest.name + "\n", encoding="ascii"

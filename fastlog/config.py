@@ -12,7 +12,7 @@ from copy import deepcopy
 import yaml
 from fastapi import HTTPException
 
-from . import engine, hosts, logs, policy
+from . import engine, hosts, logs, monitor, policy, public_url
 from .schema import V2, Application, local, lookup, normalize, requires_v2, systemd
 from .storage import atomic, now, platform, read_json, uid, write_json
 
@@ -283,7 +283,27 @@ class Config:
                 if old and a["host"] not in changed["hosts"] and only_disabling(old, a):
                     checks.append("仅停用应用权限或采样，无需连接目标")
                     continue
+            preview = (
+                p["action"] == "check"
+                and p.get("kind") == "apps"
+                and p["item"].get("id") == a["id"]
+                and a["mode"] == "none"
+                and (
+                    a["probe"] == "url"
+                    or a["probe"] == "http"
+                    and p.get("check_address") is True
+                )
+            )
+            if preview:
+                outcome = monitor.preview(a, lookup(servers, a["host"]))
+                result["url_result"] = outcome
+                (checks if outcome["ok"] else warnings).append(outcome["health"])
+            if direct and not test:
                 h = lookup(servers, a["host"])
+                if a["probe"] == "url" and not preview:
+                    # Revalidate on direct apply or external imports, even without a preview.
+                    host, port, _ = public_url.parse(a["url"])
+                    public_url.resolve(host, port)
                 if a["mode"] in V2:
                     from .delivery import check
 

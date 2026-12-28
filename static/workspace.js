@@ -563,7 +563,7 @@ function monitorViews(m) {
        const a = S.apps.find((x) => x.id === s.id);
        const title =
          esc(s.name) +
-         (a ? ' · ' + esc(sourceHost(a.host).name) : s.host ? ' · ' + esc(s.host) : '');
+         (a ? ' · ' + esc(a.probe === 'url' ? a.url : sourceHost(a.host).name) : s.host ? ' · ' + esc(s.host) : '');
        const pre = `<div><b>${title}</b><small>${esc(stamp(s.sampled_at))}</small></div>`;
        return `<div class="watchItem">${pre}
  <div><small>服务状态</small>${badge(
@@ -577,7 +577,7 @@ function monitorViews(m) {
  <div class="tools">${
    a?.logs?.length ? B('log:' + (a.defaultSource || a.logs[0]), '日志', 'link', 'logs') : ''
  }${a && admin() && hasOutput(a) ? B('showOutput:' + a.id, '运行日志', 'link', 'terminal') : ''}${
-         a && admin() ? B('open:' + a.id, '控制台', 'link', 'release') : ''
+         a && admin() && a.mode !== 'none' ? B('open:' + a.id, '控制台', 'link', 'release') : ''
        }</div></div>`;
      })
      .join('') || '<div class="empty">没有启用持续监控的应用</div>'

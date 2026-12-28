@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 
 import psutil
 
-from . import engine, hosts
+from . import engine, hosts, public_url
 
 INTERVAL = 30
 DISK_INTERVAL = 60
@@ -82,6 +82,11 @@ def _probe(a, h, timeout):
     probe = a.get("probe", "none")
     if probe == "none":
         return "none", None, "应用健康未验证"
+    if probe == "url":
+        try:
+            return public_url.check(a["url"], timeout)
+        except ValueError as exc:
+            return "failed", None, str(exc)
     if probe not in ("http", "tcp"):
         raise ValueError("未知的探测方式")
     host, port = _target(a, h)
@@ -98,6 +103,26 @@ def _probe(a, h, timeout):
                 return tcp, response.status, f"TCP {port} 可达，HTTP {response.status}"
     except (OSError, http.client.HTTPException):
         return tcp, None, "HTTP 未响应" if tcp == "ok" else f"TCP {port} 不可达"
+
+
+def preview(a, h):
+    """Preview only a read-only HTTP check, without registering a service."""
+    start = time.monotonic()
+    if a["probe"] == "url":
+        # Surface blocked destinations as an input error, unlike background samples.
+        tcp, status, detail = public_url.check(a["url"], PROBE_TIMEOUT)
+    else:
+        tcp, status, detail = _probe(a, h, PROBE_TIMEOUT)
+    ok = status is not None and 200 <= status < 300
+    return {
+        "ok": ok,
+        "http": status,
+        "health": detail,
+        "latency_ms": round((time.monotonic() - start) * 1000) if tcp == "ok" else None,
+        "version": version(a, h)
+        if ok and a["probe"] == "http" and a.get("version")
+        else "",
+    }
 
 
 def verify(a, h):
@@ -202,7 +227,11 @@ def _targets(cfg):
     for app in cfg.get("apps", []):
         host = hosts.get(app["host"])
         if app.get("monitor") and host:
-            if cfg["runtime"] == "docker" and host["transport"] == "local":
+            if (
+                cfg["runtime"] == "docker"
+                and host["transport"] == "local"
+                and app.get("probe") != "url"
+            ):
                 continue
             if app.get("mode") in ("compose", "docker") and (
                 not cfg["settings"].get("docker")

@@ -15,7 +15,7 @@ from pydantic import (
     ValidationError,
 )
 
-from . import engine, logs, monitor
+from . import engine, logs, monitor, public_url
 from .engine_archive import keep_rules, relative
 from .engine_services import unit
 from .storage import ROOT, platform
@@ -170,7 +170,8 @@ class Application(Model):
     keep: list[Keep] = []
     logs: list[ID] = []
     defaultSource: str = ""
-    probe: Literal["http", "tcp", "none"] = "none"
+    probe: Literal["http", "tcp", "none", "url"] = "none"
+    url: str | None = None
     port: Port = 8080
     health: str = "/health"
     timeout: int = Field(default=60, ge=1, le=600)
@@ -351,6 +352,23 @@ def modern(a, h, store):
 
 def validate_app(a, h, store):
     m = a["mode"]
+    if a["probe"] == "url":
+        if (
+            m != "none"
+            or h["transport"] != "local"
+            or a["version"]
+            or a["publish"]
+            or a["control"]
+            or a.get("delivery")
+            or a.get("runtime")
+        ):
+            raise ValueError(
+                "公开网址只能查看访问状态，不能绑定服务器、版本检查或发布管理"
+            )
+        public_url.parse(a.get("url", ""))
+        return
+    if "url" in a:
+        raise ValueError("只有公开网址检查可以填写网址")
     if m in V2:
         return modern(a, h, store)
     if a.get("delivery") or a.get("runtime"):

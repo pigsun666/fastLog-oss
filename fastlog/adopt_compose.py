@@ -82,7 +82,7 @@ def _root(spec, fs):
     return root
 
 
-def discover(spec, h):
+def discover(spec, h, *, list_services=False):
     """Constrain discovery to running containers labelled with this exact root."""
     result = deepcopy(spec)
     with Endpoint(spec, h) as fs:
@@ -111,6 +111,7 @@ def discover(spec, h):
         )
         matches = []
         candidates = []
+        services = []
         for item in items:
             labels = item["Config"]["Labels"]
             project = labels.get(c.LABEL + "project", "")
@@ -125,6 +126,9 @@ def discover(spec, h):
             ):
                 continue
             ports = _ports(item)
+            if list_services:
+                services.append(dict(project=project, service=service, ports=ports))
+                continue
             title = project + " / " + service
             candidates.append(
                 _evidence(
@@ -143,6 +147,8 @@ def discover(spec, h):
                 ):
                     continue
                 matches.append((item, project, service, outer, inner))
+        if list_services:
+            return sorted(services, key=lambda row: (row["project"], row["service"]))
         if len(matches) != 1:
             result["_candidates"] = candidates or [
                 _evidence("指定项目", "没有匹配的运行服务", "容器标签")

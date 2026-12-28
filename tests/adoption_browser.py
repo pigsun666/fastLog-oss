@@ -137,6 +137,18 @@ def exercise(
             assert not state()["feature"]
 
             click("nav:apps", "nav")
+            click("qGoal:publish")
+            click("qOpen:auto")
+            fill("quick.path", spec["directory"])
+            click("qCheck")
+            if image:
+                expect(
+                    page.locator(".qChoice").filter(has_text="worker").first
+                ).to_be_visible(timeout=30000)
+                page.locator("button.qChoice").filter(has_text="api").first.click()
+            expect(field(page, "quick.health")).to_be_visible(timeout=30000)
+            assert not state()["adoptions"]
+            click("nav:apps", "nav")
             click("adopt")
             click("importAdoption")
             fill("adoptJSON", json.dumps(data, ensure_ascii=False))

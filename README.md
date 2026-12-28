@@ -2,13 +2,23 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.3.0 本地测试版** · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.3.1 本地测试版** · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+
+## 第一次接入
+
+打开 **配置中心 → 应用**，先选想做的事，再选 Java、静态网页、Python 或 Docker Compose。每一步都有填写说明。完整的[接入指引](static/guide.html)可以在浏览器里单独打开，也可以从表单旁边打开，原页面会保留已填内容。
+
+- **看运行状态**　有公开网址就点「我只有网址」。本机或已登记的服务器选「我知道服务器和端口」。保存后到「运维监控」看结果。
+- **查看日志**　选存放记录的文件夹，试读几行，确认后保存。只添加日志来源，无需发布权限。
+- **发布新版本**　Java 核对程序文件和启动方式，静态网页核对网站目录和保留项。Python 和 Compose 先找文件或选择服务，保存草稿后再核对运行方式。上传、试跑、交给 FastLog 管理、正式发布分别确认。
+
+不知道程序怎么启动，可以先选「用目录自动识别」。目前支持 Python 和 Docker Compose。以目录里的版本文件为线索时，页面会提示还需核对运行版本。更多说明见[本版使用说明](docs/QUICK_START.md)和[后续开发建议](docs/ROADMAP.md)。
 
 ## 从现有服务开始
 
-在 macOS 双击 [Demo-Adoption.command](Demo-Adoption.command)，Linux 可运行 `sh Demo-Adoption.command`。选 1 体验 Python 订单 API，选 2 体验带独立 worker 的 Compose 项目。演练需要本机 Docker 与[相应的试验镜像](docs/ADOPTION.md)。终端会显示临时地址、管理员口令、原服务版本地址和发布目标。
+在 macOS 双击 [Demo-Adoption.command](Demo-Adoption.command)，Linux 可运行 `sh Demo-Adoption.command`。选 1 体验 Python 订单 API，选 2 体验带独立 worker 的 Compose 项目。Python 只看状态和日志无需 Docker。试跑和 Compose 演练需要本机 Docker 与[相应的试验镜像](docs/ADOPTION.md)。终端会显示临时地址、管理员口令、原服务版本地址和发布目标。
 
-在「配置中心 → 系统与访问」启用 Docker 管理并保存。进入「应用 → 接入已有项目」，点击「填入本机示例」，核对并保存接入权限。依次体验识别、仅观察、隔离试跑、同版本接管，再单独授权发布。发布控制台可准备候选、切换和回退。退回接入基线后可在接入记录中撤销接管。
+登录后自动进入本机示例，先核对并保存允许查看的目录。要试跑或使用 Compose 时，再在「配置中心 → 系统与访问」启用 Docker 管理。依次体验识别、仅观察、隔离试跑、同版本接管，再单独授权发布。发布控制台可准备候选、切换和回退。退回接入基线后可在接入记录中撤销接管。
 
 只对可核实、单实例、无状态的 HTTP 服务开放正式接管。无需修改现有域名、代理和业务站点。试跑使用无外网临时容器，结果留存，容器自动清理。按 Ctrl+C 退出后清理本次演练。已有 v1/v2 实例首次接管会先备份并启用 v3，升级和交还请参阅[测试指南](docs/ADOPTION.md)。
 

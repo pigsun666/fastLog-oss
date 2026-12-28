@@ -15,7 +15,7 @@ const ops = {
   prepare: '准备正式基线', adopt: '正式接管', abandon: '放弃准备',
   undo: '撤销接管', detach: '解除管理', reconcile: '核实现场', stop: '停止试运行',
 };
-const steps = ['选择来源', '核对识别', '设计试运行', '运行与验收', '接管与交还'];
+const steps = ['项目位置', '核对结果', '准备试跑', '查看结果', '管理与交还'];
 const records = () => S.adoptions || [];
 export const recordOf = (id) => records().find((r) => r.id === id);
 export const activeJoin = () => records().find((r) => r.busy);
@@ -38,6 +38,25 @@ function destination(s) {
     ? [s.project || '待识别项目', s.service || '待选服务'].join(' / ')
     : s.unit || s.scripts || s.directory || '待指定目录';
 }
+export function joinGuide(topic = 'choose', text = '接入指引') {
+  return `<a class="joinGuide" href="/static/guide.html#${esc(topic)}" target="_blank" rel="noopener noreferrer" title="在新标签页打开，不会清空表单">${esc(text)} <span aria-hidden="true">↗</span></a>`;
+}
+function guideFor(s, r) {
+  if (r?.stage === 'manual' || r?.error) return joinGuide('help', '遇到问题怎么办');
+  if (form.step === 1) {
+    if (S.demo?.spec?.kind === 'python' && !form.id) return joinGuide('start', '跟着订单示例做');
+    if (s.kind === 'auto') return joinGuide('choose', '自动识别先填什么');
+    return joinGuide(s.kind === 'compose' ? 'compose' : 'python', '哪些要填，哪些能跳过');
+  }
+  if (form.step === 2) return joinGuide('report', '看懂识别结果');
+  if (form.step === 5 && finished(r)) return joinGuide('release', '回退和交还有什么区别');
+  return joinGuide('trial', '哪一步会影响线上');
+}
+function demoIntro() {
+  return S.demo?.spec?.kind === 'python'
+    ? '订单示例已启动。先核对并保存接入目录，识别和仅观察都不用开 Docker 管理。'
+    : 'Compose 示例已启动。先在「系统与访问」开启 Docker 管理并保存，再核对接入目录。';
+}
 export function joinList() {
   if (!records().length) return '';
   return `<section class="card pad joinList"><div class="between"><h2>已有项目接入 <span class="count">${records().length}</span></h2>
@@ -59,7 +78,7 @@ export function joinAccess() {
   return `<section class="card pad settings joinAccess"><div class="between"><h2>已有项目接入</h2>
     ${B('onboarding', '配置接入权限', '', 'shield')}</div>
     <div class="tools">${flag(o.trial, '试运行') + flag(o.adopt, '接管')}</div>
-    ${S.demo?.spec && !o.sourceRoot ? note('本机示例已准备好。请先在下方开启 Docker 管理并保存，再配置接入权限。根目录已预填，授权需手动开启。') : ''}
+    ${S.demo?.spec && !o.sourceRoot ? note(demoIntro() + ' ' + joinGuide(S.demo.spec.kind === 'python' ? 'start' : 'compose')) : ''}
     ${o.sourceRoot ? rows([
       ['操作范围', hostOf(o).name + ' / ' + o.account],
       ['已有项目根', o.sourceRoot], ['受管工作根', o.managedRoot || '未设置'],
@@ -68,6 +87,7 @@ export function joinAccess() {
 }
 export function joinBanner(a) {
   const r = recordOf(a.id);
+  if (a.probe === 'url') return note('这是网址检查，只查看能否访问。' + B('nav:monitor', '看运行状态', 'link'));
   if (!r)
     return a.mode === 'none'
       ? note('仅观察 · 可使用当前应用 ID、日志和检查设置。' +
@@ -114,7 +134,7 @@ function defaults() {
     account: h.accounts.includes(o.account) ? o.account : h.accounts[0],
     directory: '', port: 0, health: '/ready', version: '/version', release: '',
     timeout: 60, logs: [], stateless: false,
-    python: '/usr/bin/python3', entry: 'server.py', root: '', scripts: '', managedScripts: '',
+    python: '/usr/bin/python3', entry: '', root: '', scripts: '', managedScripts: '',
     unit: '', managedUnit: '', scope: 'system', strategy: 'stdlib', wheel_dir: '',
     passPort: false, allowStatus: false, runner: 'python:3.12-slim',
     project: '', service: '', files: [], profiles: [], env_file: '',
@@ -138,6 +158,10 @@ function resetForm(id, step) {
 }
 export function openJoin(id) {
   resetForm(id || '');
+  if (!id && S.demo?.spec && !recordOf(S.demo.spec.id) && !appOf(S.demo.spec.id)) {
+    Object.assign(form.spec, clone(S.demo.spec));
+    form.demo = true;
+  }
   render(true);
   pollJoin();
 }
@@ -245,6 +269,7 @@ function fillSpec(spec) {
   if (data.logs.some((id) => !S.sources.some((s) => s.id === id)))
     throw new Error('存在未登记的日志来源。');
   form.spec = data;
+  form.demo = spec === S.demo?.spec;
   form.dirty = true;
   close();
   render(true);
@@ -258,56 +283,66 @@ function specForm(s) {
   const check = (key, title, hint) => toggle('join.' + key, s[key], title, hint);
   const group = (content) => '<div class="fields">' + content + '</div>';
   const python = `<details class="joinFields" ${s.kind === 'python' ? 'open' : ''}>
-    <summary>Python · 解释器、启动入口与受管目录</summary>
+    <summary>Python 怎么启动，更新后放在哪里？</summary>
     ${group(
-      f('entry', '项目入口', '项目内的相对文件名。') +
-      f('python', '解释器路径', '使用目标账号可调用的绝对路径。') +
+      f('entry', '项目入口', '启动的文件名，如 server.py，不填整行命令。') +
+      (s.kind === 'python' && !s.python ? '' : f('python', '解释器路径', '运行代码的 Python 程序，如 /usr/bin/python3。请核对实际路径。')) +
       opt('strategy', '依赖策略', [['stdlib', '仅标准库'], ['pip_locked', '哈希锁定清单']]) +
       f('wheel_dir', '离线 wheel 目录', '使用锁定依赖时核对该目录。') +
-      f('scripts', '原固定脚本目录', '脚本与单元只选一种。') +
+      f('scripts', '原固定脚本目录', '放着 start、stop、status 的目录。用 systemd 时留空。') +
       f('managedScripts', '受管固定脚本目录', '位于受管工作根内。') +
-      f('unit', '原 systemd 单元', '', 'orders.service') +
-      f('managedUnit', '预装受管单元', '', 'orders-managed.service') +
+      f('unit', '原 systemd 单元', 'Linux 中原来的服务名。脚本启动时留空。', 'orders.service') +
+      f('managedUnit', '预装受管单元', '接管后使用的服务名，只识别可先留空。', 'orders-managed.service') +
       opt('scope', 'systemd 作用域', [['system', '系统级'], ['user', '当前账号用户级']]) +
-      f('root', '受管应用目录', '与原项目物理隔离。') +
+      f('root', '受管应用目录', '以后存放新版本的独立目录，只识别可先留空。') +
       f('runner', '隔离试验镜像', '使用本机已备妥的 Python 镜像。')
     )}
     ${check('passPort', '入口接收端口参数', '请按现有启动协议确认。')}
     ${check('allowStatus', '单独允许读取脚本状态', '仅在已审阅固定 status 脚本后授权。关闭时不执行状态脚本。')}
     </details>`;
   const compose = `<details class="joinFields" ${isCompose(s) ? 'open' : ''}>
-    <summary>Docker Compose · 项目、单服务与启动参数</summary>
+    <summary>Docker Compose 只更新哪个服务？</summary>
     ${group(
       f('project', '项目名', '', 'shop') + f('service', '目标服务', '仅限一个已运行的服务。', 'api') +
       f('files', '原文件顺序', '相对路径，以逗号分隔。留空从运行容器识别。') +
-      f('managed_override', '末位覆盖文件', '单独填写，避免重复列入文件顺序。') +
-      f('env_file', '环境文件引用', '只填文件名，不读取或粘贴内容。') +
-      f('profiles', 'Profiles', '多个使用逗号分隔。') +
+      f('managed_override', '末位覆盖文件', '最后加载、用来固定镜像的文件，不重复填入原文件顺序。') +
+      f('env_file', '环境文件引用', '只填原先指定的文件名，不粘贴内容。') +
+      f('profiles', 'Profiles', '原来指定过额外服务组才填，多个用逗号分隔。') +
       f('repository', '允许的镜像仓库', '不含标签和摘要。') + f('platform', '镜像平台') +
       f('internalPort', '容器内 HTTP 端口', '填 0 自动识别。', '', 'type="number" min="0" max="65535"')
     )}
     ${note('识别只检查已授权的引擎、声明和运行服务。不会拉取镜像或改写项目。')}
     </details>`;
-  return `${group(f('name', '应用名称 *', '', '订单 API') +
-    f('id', '应用 ID *', '使用字母、数字、短横线和下划线。', 'orders-api', form.id ? 'disabled' : 'maxlength="48"') +
-    opt('kind', '项目类型', [['auto', '自动识别'], ['python', 'Python'], ['compose', 'Docker Compose']]) +
-    opt('env', '环境', ['测试', '预发', '生产']) +
-    opt('host', '目标主机', S.hosts.map((x) => [x.id, x.name + ' · ' + x.os])) +
-    opt('account', '操作账号', h.accounts))}
-    ${f('directory', s.kind === 'python' ? '已有项目目录' : '已有项目目录 *',
-      s.kind === 'python' ? '已指定原 systemd 单元时可留空，从服务属性识别目录。' :
-        '只识别此目录对应的项目。', '/srv/legacy/orders')}
+  const kind = isCompose(s) ? 'Docker Compose' : s.kind === 'python' ? 'Python' : '自动识别';
+  const name = s.name || '未命名项目';
+  return `<div class="between"><b>${esc(name)}</b>${badge(kind)}</div>
+    ${group(opt('host', '服务器', S.hosts.map(x => [x.id, x.name])) + opt('account', '账号', h.accounts))}
+    ${f('directory', '项目文件夹', s.unit && !s.directory ? '已指定系统服务，按服务设置查找。' : '', '/srv/orders')}
+    ${s.service ? rows([['这次只选', s.project + ' / ' + s.service]]) : ''}
     ${group(
-      f('port', '业务端口', 'Python 请填当前端口，Compose 填 0 自动识别。', '', 'type="number" min="0" max="65535"') +
-      f('release', '原业务版本', '填写当前线上版本，不在接管时升级。', '1.4.2') +
-      f('health', 'HTTP 就绪路径') + f('version', '版本接口路径') +
-      f('timeout', '应用检查超时（秒）', '', '', 'type="number" min="5" max="600"')
+      f('port', '访问端口', isCompose(s) ? '填 0 时按正在运行的程序查找。' : '按实际启动记录填写。', '', 'type="number" min="0" max="65535"') +
+      f('health', '检查路径', '请核对实际地址，默认值未经验证。', '/ready')
     )}
+    ${s.kind === 'python' && !s.python ? f('python','运行项目用的 Python 在哪里？','请填写可信的 Python 程序路径。只看状态可返回配置中心，选择“看运行状态”。','/usr/bin/python3') : ''}
+    <details class="joinFields qIdentity"  ${form.identity ? 'open' : ''}>
+      <summary>名称、环境和版本信息</summary>
+      ${group(
+        f('name', '应用名称', '留空时按项目目录取名。', '订单 API') +
+        f('id', '内部编号', form.id ? '已保存，不可修改。' : '留空时自动生成。', 'orders-api', form.id ? 'disabled' : 'maxlength="48"') +
+        opt('kind', '项目类型', [['auto', '自动识别'], ['python', 'Python'], ['compose', 'Docker Compose']]) +
+        opt('env', '环境', ['测试', '预发', '生产']) +
+        f('release', '当前版本', '填写正在使用的版本。', '1.4.2') +
+        f('version', '返回版本号的路径', '没有就留空。管理 Python 项目前需要提供。') +
+        f('timeout', '最长等待秒数', '', '', 'type="number" min="5" max="600"')
+      )}
+    </details>
+    <details class="joinFields qRuntime" ${form.more ? 'open' : ''}><summary>更多设置 · 启动方式、日志和试跑条件</summary>
     ${s.kind !== 'compose' ? python : ''}${s.kind !== 'python' ? compose : ''}
     ${S.sources.length ? '<details class="joinFields"><summary>关联文件日志</summary>' +
       S.sources.map((l) => toggle('joinLog.' + l.id, s.logs.includes(l.id),
         esc(l.name), esc(sourceHost(l.host).name + ' · ' + l.path))).join('') + '</details>' : ''}
-    ${check('stateless', '确认目标为无状态服务', '已核对数据、定时任务、消息消费和外部写入。不能确认时请保留观察。')}
+    ${check('stateless', '确认目标为无状态服务', '重建不会丢数据，另开一份不会重复发消息、执行任务或写入业务数据。不确定就先不勾。')}
+    </details>
     ${form.id && recordOf(form.id)?.report ? note('重新识别或另存草稿后，需依据新证据重新试运行。', 'warn') : ''}`;
 }
 function scopeSummary(s) {
@@ -320,6 +355,17 @@ function scopeSummary(s) {
   </div>`;
 }
 function aside(s, r) {
+  if (form.step <= 2) {
+    const o = S.onboarding || {};
+    const ok = o.host === s.host && o.account === s.account && o.sourceRoot;
+    return `<aside class="card summary joinSummary" id="joinAside">
+      <h3>这一步会影响服务吗？</h3>
+      <p class="sub">原程序继续运行。识别会保存核对记录，不切换版本。选择“仅观察”后就可以停下。</p>
+      ${ok ? rows([['允许查看', o.sourceRoot]]) : note('第一次使用，请先指定允许查看的项目目录。', 'warn')}
+      ${B('onboarding', ok ? '查看接入权限' : '配置接入权限', 'link', 'shield')}
+      ${r ? B('joinEvents', '查看操作记录', 'link', 'history') : ''}
+      ${guideFor(s, r)}</aside>`;
+  }
   return `<aside class="card summary joinSummary" id="joinAside">
     <div class="between"><h3>影响范围</h3>${r ? stateTag(r) : badge('未保存')}</div>
     ${rows([
@@ -342,14 +388,39 @@ function issueList(r) {
 function report(r) {
   const d = r.report;
   if (!d) return note('缺少识别报告，请返回选择来源后重新识别。', 'warn');
-  const proof = (d.evidence || []).map((x, i) => {
-    const choose = x.source === '运行容器' && !d.fingerprint && x.name.includes(' / ');
+  const proof = (d.evidence || []).map((x) => {
     return `<div><span>${esc(x.name)}</span><b>${esc(x.value)}</b>${
-      choose ? B('joinService:' + i, '选择服务', 'link', 'right') : badge(x.source || '待确认')}</div>`;
+      badge(x.source || '待确认')}</div>`;
   }).join('');
-  return `<div class="tools">${badge(d.canTrial ? '可试运行' : '试运行受阻', d.canTrial ? 'green' : 'amber')}
-    ${badge(d.canAdopt ? '具备接管条件' : '接管条件未齐', d.canAdopt ? 'green' : 'amber')}</div>
-    ${issueList(r)}
+  const evidence = d.evidence || [];
+  const online = evidence.some(x => x.name === '运行版本' && x.source === '运行中核实');
+  const running = evidence.some(x => x.name === '运行服务' && x.source === 'Compose 标签');
+  const candidates = evidence.some(x => x.source === '运行容器' && x.name.includes(' / ') && !d.fingerprint);
+  const entry = evidence.find(x => x.name === '源码入口');
+  const title = online ? '服务可以访问，运行版本 ' + esc(d.version) :
+    running ? '已确认 ' + esc(r.spec.service) + ' 容器正在运行' :
+    candidates ? '发现多个可能的服务，请选择一个' :
+    r.spec.kind === 'auto' ? '还需要确认启动方式' : '已查看项目，运行状态还需核对';
+  const next = candidates ? '选择服务后再检查一次。' :
+    !r.spec.port ? '补充实际访问端口，才能检查是否在线。' :
+    d.canTrial ? '只想查看就选“保存为仅观察”。想发布，可以先试跑当前版本。' :
+    '可以先保存观察。想发布，请先解决下面的问题。';
+  const choices = evidence.map((x, i) => {
+    if (!candidates || x.source !== '运行容器' || !x.name.includes(' / ')) return '';
+    const ports = [...x.value.matchAll(/(\d+) → (\d+)\/tcp/g)];
+    return ports.length ? ports.map((m, n) => B('joinService:' + i + ':' + n,
+      esc(x.name) + ' · 服务器 ' + m[1] + ' → 程序内 ' + m[2], 'qChoice', 'right')).join('') :
+      note(esc(x.name) + ' 没有对外端口，可单独查看日志。');
+  }).join('');
+  return `<div class="joinProof"><h2>${title}</h2></div>${note(next)}
+    ${rows([['项目名称', r.spec.name],
+      ['运行版本', online ? d.version : '未确认'],
+      ...(entry ? [['从文件看到', entry.value]] : []),
+      ...(!online && d.version ? [['待核对的版本', d.version]] : []),
+      ['下一步', d.canTrial ? '可以试跑当前版本' : '先核对项目信息']])}
+    ${choices}
+    ${d.blockers?.length ? '<details class="qExtra" '+(!d.canTrial&&!candidates?'open':'')+'><summary>发布前还要确认什么？</summary>' + issueList(r) + B('joinComplete','去补充设置','link','edit') + '</details>' : ''}
+    <details class="qExtra"><summary>查看技术细节和识别依据</summary>
     ${rows([
       ['原业务版本', d.version || r.spec.release || '待确认'],
       ['运行身份', d.identity || '待确认'],
@@ -365,8 +436,8 @@ function report(r) {
         ['受管目录', r.spec.root || '待确认'],
       ] : []),
     ])}
-    <div class="joinProof">${proof}</div>
-    <details class="diff"><summary>识别指纹</summary><pre>${esc(d.fingerprint || '待核实')}</pre></details>`;
+    <div class="joinEvidence">${proof}</div>
+    <details class="diff"><summary>识别指纹</summary><pre>${esc(d.fingerprint || '待核实')}</pre></details></details>`;
 }
 function requirements(r, op) {
   const o = S.onboarding || {}, s = r.spec, h = hostOf(s);
@@ -487,8 +558,11 @@ function joinFooter(r) {
     right = B('joinScan', '自动识别', 'primary', 'search');
   } else if (step === 2) {
     left = back(1, '修改来源');
-    right = B('joinObserve', '保存为仅观察', 'soft', 'pulse') +
-      B('joinStep:3', '设计试运行', 'primary', 'next', r.report?.canTrial ? '' : 'disabled');
+    const saved = appOf(r.id);
+    right = (saved?.mode === 'none' && saved.monitor && Number(saved.port) === r.spec.port && saved.health === r.spec.health && saved.version === r.spec.version
+      ? B('nav:monitor', '去看运行状态', 'soft', 'pulse')
+      : B('joinObserve', '保存为仅观察', 'soft', 'pulse', r.spec.port || r.spec.logs.length ? '' : 'disabled')) +
+      B('joinStep:3', '准备试跑', 'primary', 'next', r.report?.canTrial ? '' : 'disabled');
   } else if (step === 3) {
     left = back(2, '核对识别');
     right = action('trial', '预览试运行', 'play', !r.report?.canTrial || !!requirements(r, 'trial'));
@@ -535,9 +609,9 @@ export function joinPage() {
       ? B('joinDelete', '删除接入记录', 'plain', 'trash') : '');
   return `<main class="wizard joinWizard">
     <div class="breadcrumbs">${B('nav:apps', '应用', 'plain', 'back')}${ic('right', 14)}接入已有项目</div>
-    ${head(esc(s.name || '接入已有项目'), '先核对原版本并隔离试运行，再单独确认接管。', actions)}
+    ${head(esc(s.name || '接入已有项目'), '先核对项目，可以只保存观察。' + guideFor(s, r), actions)}
     ${S.demo?.spec && !form.id && form.step === 1 ?
-      note('本机示例已启动。请在「系统与访问」开启 Docker 管理，再单独开启试运行和接管权限。' +
+      note((form.demo ? '已填好本机示例。' : '') + demoIntro() + ' ' +
         B('joinDemo', '填入本机示例', 'soft', 'terminal') +
         B('onboarding', '配置接入权限', 'link', 'shield')) : ''}
     <div class="stepper">${steps.map((name, i) => {
@@ -572,7 +646,11 @@ function showEvents(r) {
     B('joinExport', '导出接入报告', '', 'save') + B('close', '关闭', 'primary'), null, true);
 }
 function validate(s, action) {
-  if (!s.name.trim() || !/^[-_a-zA-Z0-9]{1,48}$/.test(s.id)) throw new Error('请填写应用名称和有效的应用 ID。');
+  if (!s.name.trim() || !/^[-_a-zA-Z0-9]{1,48}$/.test(s.id)) {
+    const box = $('.qIdentity');
+    if (box) box.open = true;
+    throw new Error('请填写名称。内部编号只支持字母、数字、短横线和下划线。');
+  }
   if (!form.id && recordOf(s.id)) throw new Error('该 ID 已有接入记录，请从应用页继续接入。');
   if (!form.id && appOf(s.id)) throw new Error('应用已登记，请从原应用的「继续接入」进入。');
   if (!hostOf(s).accounts.includes(s.account)) throw new Error('请核对目标主机和操作账号。');
@@ -584,6 +662,17 @@ function validate(s, action) {
 async function submitJoin(action, extra = {}, rev = S.rev) {
   const current = form, page = S.pageVersion;
   if (current.posting) return;
+  if (!current.id && ['scan','draft'].includes(action)) {
+    const s = current.spec;
+    const base = s.directory.split('/').filter(Boolean).pop() || s.service || s.unit || 'project';
+    if (!s.name.trim()) s.name = base;
+    if (!s.id.trim()) {
+      const stem = base.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'project';
+      let n = 1;
+      s.id = stem;
+      while (recordOf(s.id) || appOf(s.id)) s.id = stem + '-' + ++n;
+    }
+  }
   const id = current.id || current.spec.id;
   const spec = ['scan', 'draft'].includes(action) ? clone(current.spec) : undefined;
   if (spec) validate(spec, action);
@@ -591,7 +680,7 @@ async function submitJoin(action, extra = {}, rev = S.rev) {
   const pending = $('#joinPending');
   if (pending) pending.innerHTML = loader('正在提交并核对接入记录…');
   try {
-    await api('/api/adopt', { rev, id, action, spec, ...extra });
+    await api('/api/adopt', { rev, id, action, spec, creating: !current.id, ...extra });
     if (page === S.pageVersion) close();
     await refresh();
     pollJoin();
@@ -648,7 +737,7 @@ async function preview(op) {
     }, true);
 }
 
-export function joinAction(k, id) {
+export function joinAction(k, id, param) {
   switch (k) {
     case 'adopt': return go('adopt', id);
     case 'importAdoption': return importSpec();
@@ -670,14 +759,19 @@ export function joinAction(k, id) {
         note('未保存的修改将被服务器记录覆盖。', 'warn'), '重新加载', reload);
       return reload();
     }
+    case 'joinComplete':
+      form.more = form.identity = true;
+      form.step = 1;
+      render(true);
+      return;
     case 'joinService': {
       const x = recordOf(form.id).report.evidence[Number(id)];
       const [project, service] = x.name.split(' / ');
       const ports = [...x.value.matchAll(/(\d+) → (\d+)\/tcp/g)];
       if (!project || !service) throw new Error('请手工核对项目和服务名。');
       Object.assign(form.spec, { project, service, kind: 'compose',
-        port: ports.length === 1 ? Number(ports[0][1]) : 0,
-        internalPort: ports.length === 1 ? Number(ports[0][2]) : 0 });
+        port: Number(ports[Number(param)]?.[1]) || 0,
+        internalPort: Number(ports[Number(param)]?.[2]) || 0 });
       form.step = 1;
       form.dirty = true;
       render(true);
@@ -696,6 +790,7 @@ export function joinAction(k, id) {
     case 'joinDraft': return submitJoin('draft');
     case 'joinScan': {
       const s = form.spec;
+      if (!S.onboarding?.sourceRoot) return openAccess();
       if (s.allowStatus && s.scripts && s.kind !== 'compose')
         return confirmBox('检查固定脚本状态',
           rows([['操作账号', hostOf(s).name + ' / ' + s.account], ['脚本目录', s.scripts],
@@ -740,7 +835,17 @@ export function joinValue(k, v) {
   const key = k.slice(5);
   const set = () => {
     form.dirty = true;
+    form.more = !!document.querySelector('.qRuntime[open]');
+    form.identity = !!document.querySelector('.qIdentity[open]');
+    if (['host','account'].includes(key)) {
+      const empty = defaults();
+      form.demo = false;
+      for (const name of [...pyKeys, ...composeKeys, 'directory', 'port', 'release', 'stateless', 'logs'])
+        s[name] = empty[name];
+    }
     if (key === 'kind') {
+      s.stateless = false;
+      s.allowStatus = false;
       const empty = defaults();
       const reset = v === 'compose' ? pyKeys : v === 'python' ? composeKeys : [];
       for (const name of reset) s[name] = empty[name];
@@ -749,6 +854,11 @@ export function joinValue(k, v) {
       s.account = sourceHost(v).accounts[0];
       s.logs = [];
       s.allowStatus = false;
+    }
+    if (key === 'directory' && s.directory !== v) {
+      s.allowStatus = false;
+      s.stateless = false;
+      form.demo = false;
     }
     if (key === 'account') s.allowStatus = false;
     if (key === 'files' || key === 'profiles') v = v.split(',').map((x) => x.trim()).filter(Boolean);

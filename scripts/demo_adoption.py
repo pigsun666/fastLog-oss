@@ -15,6 +15,7 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from examples.python.setup_adoption import setup  # noqa: E402
+from fastlog import __version__  # noqa: E402
 from fastlog.app import create_app  # noqa: E402
 
 
@@ -54,6 +55,9 @@ def main():
     parser.add_argument(
         "kind", nargs="?", choices=("python", "compose"), default="python"
     )
+    parser.add_argument(
+        "--copy-token", action="store_true", help="Copy this demo password on macOS"
+    )
     args = parser.parse_args()
     if os.name != "posix":
         raise SystemExit("本机接入示例需要 macOS 或 Linux")
@@ -69,6 +73,18 @@ def main():
         work = Path(tmp).resolve()
         with example(work, args.kind) as (data, target), socket.socket() as sock:
             token = secrets.token_urlsafe(20)
+            if args.copy_token and sys.platform == "darwin":
+                try:
+                    subprocess.run(
+                        ["/usr/bin/pbcopy"],
+                        input=token,
+                        text=True,
+                        check=True,
+                        timeout=3,
+                    )
+                    print("已复制临时口令，登录后请及时清空剪贴板或复制其他内容。")
+                except (OSError, subprocess.SubprocessError):
+                    print("未能自动复制，请在终端中手动复制本次口令。")
             os.environ["FASTLOG_OSS_ADMIN_TOKEN"] = token
             app = create_app(work / "console")
             app.state.demo = data
@@ -76,16 +92,15 @@ def main():
             port = sock.getsockname()[1]
             print(
                 f"""
-FastLog OSS · v0.3.0 本机接入演练
+FastLog OSS · v{__version__} 本机接入演练
 控制台  http://127.0.0.1:{port}/
 临时管理员口令  {token}
 原服务  {data["spec"]["name"]} · http://127.0.0.1:{data["spec"]["port"]}/version
 
-1. 配置中心 → 系统与访问，勾选 Docker 管理，保存。试运行使用本机已有镜像。
-2. 应用 → 接入已有项目 → 填入本机示例。核对接入权限中的目录，分别开启试运行和接管。
-3. 自动识别 → 设计试运行 → 验收 → 准备正式基线 → 接管。
-4. 配置应用权限，单独开启发布。系统与访问也要开启业务发布。
-5. 在发布控制台准备候选，正式切换后退回上一版，再到接入记录撤销接管。
+1. 打开控制台并登录，示例已经填好。点「配置接入权限」，核对并保存目录。
+2. Python 只看状态无需 Docker。Compose 请先在「系统与访问」中开启 Docker 管理。
+3. 点「自动识别」，核对后选择「保存为仅观察」。想先熟悉配置中心，也可以直接点顶部的「配置中心」。
+4. 准备试跑、接管和发布时，再按「接入指引」逐项开启需要的权限。
 
 {target}
 原项目根  {data["sourceRoot"]}

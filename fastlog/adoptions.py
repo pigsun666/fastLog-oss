@@ -359,6 +359,18 @@ class Adoptions:
             self.plans.clear()
             return dict(rev=self.cfg.rev(), onboarding=self.access)
 
+    def locate(self, p):
+        with self.cfg.lock:
+            self.cfg.ensure(p.get("rev"))
+            snapshot = copy(self.cfg)
+            snapshot.doc = deepcopy(self.cfg.doc)
+            snapshot.runtime = deepcopy(self.cfg.current())
+            access = self.access.copy()
+        result = inputs.locate(snapshot, access, p.get("location"))
+        with self.cfg.lock:
+            self.cfg.ensure(p["rev"])
+            return result
+
     def draft(self, p):
         # Read-only probes can take multiple SSH round trips. Capture one
         # authorized target before leaving the queue lock, then compare-and-set.
@@ -366,6 +378,11 @@ class Adoptions:
             self.cfg.ensure(p.get("rev"))
             check(isinstance(p.get("id"), str), "请指定应用 ID")
             old = self.records.get(p["id"], {})
+            if p.get("creating"):
+                check(
+                    not old and not find(self.cfg.doc, p["id"]),
+                    "已存在同名项目，请重新核对",
+                )
             rec = self.new_record(p, old)
             if p["action"] == "draft":
                 evidence(rec, "draft", "已保存接入草稿")
@@ -401,7 +418,10 @@ class Adoptions:
         a = find(self.cfg.doc, s["id"])
         if a:
             check(
-                a["mode"] == "none" and not a["publish"] and not a["control"],
+                a["mode"] == "none"
+                and a["probe"] != "url"
+                and not a["publish"]
+                and not a["control"],
                 "此 ID 已绑定运行方式，仅观察应用才能继续接入",
             )
             check(
@@ -636,6 +656,8 @@ class Adoptions:
         return public(r)
 
     def handle(self, p, actor):
+        if p.get("action") == "locate":
+            return self.locate(p)
         if p.get("action") in ("draft", "scan"):
             return self.draft(p)
         with self.cfg.lock:

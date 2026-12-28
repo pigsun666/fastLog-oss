@@ -488,3 +488,55 @@ def test_dockerfile_alone_does_not_override_python_and_ambiguity_blocks_trial(
     assert "两类部署" in ambiguous["report"]["blockers"][0]
     api.preview("trial", 400)
     assert not api.service.actions
+
+
+def _location(api, **kwargs):
+    return dict(host="local", account=schema.LOCAL, directory=str(api.source), **kwargs)
+
+
+def test_locate_only_reviews_files_without_creating_records(api, site):
+    where = _location(api)
+    api.command("locate", 400, location=where)
+    api.permissions(trial=False, adopt=False)
+    rev = api.state()["rev"]
+    api.command("locate", 400, location=dict(where, directory=str(site.other)))
+    api.command("locate", 400, location=dict(where, allowStatus=True))
+    assert api.command("locate", location=where) == {"kind": "unknown"}
+    (api.source / "main.py").write_text("raise AssertionError")
+    (api.source / "VERSION").write_text("1.2.3")
+    assert api.command("locate", location=where) == dict(
+        kind="python", entries=["main.py"], fileVersion="1.2.3"
+    )
+    (api.source / "app.py").touch()
+    assert api.command("locate", location=where)["entries"] == ["app.py", "main.py"]
+    (api.source / "compose.yaml").touch()
+    assert api.command("locate", location=where) == {"kind": "mixed"}
+    assert (
+        api.command("locate", location=dict(where, kind="python"))["kind"] == "python"
+    )
+    state = api.state()
+    assert state["rev"] == rev and not state["adoptions"] and not state["apps"]
+
+
+def test_locate_compose_requires_grant_before_listing_services(site, monkeypatch):
+    with site.open() as api:
+        api.permissions(trial=False, adopt=False)
+        (api.source / "compose.yaml").touch()
+        api.command("locate", 400, location=_location(api))
+        api.post(
+            "config",
+            kind="settings",
+            action="apply",
+            rev=api.state()["rev"],
+            item={"settings": {"docker": True}},
+            upgrade=True,
+        )
+
+        def list_services(spec, host, *, list_services):
+            assert list_services and not spec["allowStatus"]
+            return [dict(project="shop", service="api", ports=[[18080, 8080]])]
+
+        monkeypatch.setattr(adopt_compose, "discover", list_services)
+        r = api.command("locate", location=_location(api))
+        assert r["services"][0]["ports"] == [[18080, 8080]]
+        assert not api.state()["adoptions"]

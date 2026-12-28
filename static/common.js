@@ -115,7 +115,7 @@ const hasOutput = (a) =>
   a.mode === 'systemd' ||
   (a.mode === 'python' && a.runtime?.kind === 'systemd');
 const mname = (a) =>
-    a.mode === 'python'
+    a.probe === 'url' ? '只看网址' : a.mode === 'python'
       ? 'Python · ' + (a.runtime?.kind === 'shell' ? '脚本' :
           a.runtime?.scope === 'user' ? '用户级 systemd' : '系统级 systemd')
       : modeInfo[a.mode][0],
@@ -142,7 +142,7 @@ const actor = (a) =>
     ? a.script
     : a.unit;
 const probeText = (a) =>
-  a.probe === 'none'
+  a.probe === 'url' ? a.url : a.probe === 'none'
     ? '仅检查执行结果'
     : a.probe === 'tcp'
     ? 'TCP · ' + a.port
