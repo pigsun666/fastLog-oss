@@ -10,6 +10,8 @@ from .packages import fingerprint
 
 
 def cleanup(queue, apply, settings):
+    if apply and not queue.cfg.doc["feature"]:
+        raise ValueError("发布已关闭，跳过发布数据清理")
     queue.prune()
     cutoff = time.time()
     protected = {p["pkg"]["id"] for p in queue.plans.values() if not p["task"]}

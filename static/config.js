@@ -1168,7 +1168,7 @@ export function configuration() {
      : ''
  }
  ${note('修改监听地址或端口后需重启 FastLog。保存保留期限不会触发清理。')}
- ${B('cleanup', '按已生效的规则预览清理', '', 'trash')}
+ ${S.feature ? B('cleanup', '按已生效的规则预览清理', '', 'trash') : note('业务发布已关闭，暂停清理发布数据。')}
  <div class="sep"></div><h2>当前实例</h2>${rows([
    ['运行位置', localLabel()],
    ['版本', 'FastLog OSS v' + S.version],

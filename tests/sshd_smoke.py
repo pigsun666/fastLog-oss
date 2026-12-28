@@ -74,8 +74,8 @@ def configure(root, username):
     (root / "authorized_keys").write_text(f'restrict,from="{LOOPBACK}" {client_key}\n')
     (root / "sshd_config").write_text(
         f"""AddressFamily inet
-ListenAddress {LOOPBACK}
 Port {port}
+ListenAddress {LOOPBACK}:{port}
 PidFile {root}/sshd.pid
 HostKey {root}/server-key
 AuthorizedKeysFile {root}/authorized_keys

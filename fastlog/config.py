@@ -62,6 +62,15 @@ def modified(old, new, k):
     return {i for i in before.keys() | after.keys() if before.get(i) != after.get(i)}
 
 
+def only_disabling(old, new):
+    keys = {key for key in new if new[key] != old.get(key)}
+    return (
+        bool(keys)
+        and keys <= {"publish", "control", "monitor"}
+        and not any(new[k] for k in keys)
+    )
+
+
 def listener(d):
     return d["settings"]["listen"], d["settings"]["port"]
 
@@ -241,6 +250,12 @@ class Config:
             if direct or set(a["logs"]) & changed["sources"]:
                 checks.append("影响应用 · " + a["name"])
             if direct and not test:
+                old = next(
+                    (row for row in self.doc["apps"] if row["id"] == a["id"]), None
+                )
+                if old and a["host"] not in changed["hosts"] and only_disabling(old, a):
+                    checks.append("仅停用应用权限或采样，无需连接目标")
+                    continue
                 h = lookup(servers, a["host"])
                 r = engine.check(a, h)
                 checks.extend(r["checks"])
@@ -250,7 +265,8 @@ class Config:
         if listener(new) != listener(self.doc):
             warnings.append("监听地址或端口重启后生效")
         if new["settings"] != self.doc["settings"]:
-            size = self.cleanup(False, new["settings"])
+            with self.lock:
+                size = self.cleanup(False, new["settings"])
             warnings.append(
                 f"按新策略有 {size['count']} 个过期文件，共 {size['bytes']} 字节。保存设置不会删除文件"
             )
@@ -314,6 +330,10 @@ class Config:
             "cleanup",
         ):
             raise ValueError("未知配置操作")
+        if not all(
+            isinstance(p.get(key, False), bool) for key in ("creating", "delete")
+        ):
+            raise ValueError("请使用明确的创建或删除标记")
         external = action.startswith("external_")
         with self.lock:
             self.ensure(p.get("rev"), external)

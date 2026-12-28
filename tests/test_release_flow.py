@@ -459,3 +459,25 @@ def test_restart_reconciles_incomplete_journal_without_running_again(tmp_path, t
         assert tasks(reopened)[0]["resolved"]
         assert (target / "index.html").read_text(encoding="utf-8") == "verified locally"
         assert not preview(reopened, pkg)["first"]
+
+
+def test_disabling_release_blocks_cleanup_and_does_not_require_a_live_target(
+    client, tmp_path
+):
+    target = configure_site(client, tmp_path)
+    obsolete = age_package(client, upload(client))
+    settings(client, feature=False)
+    post(client, "config", 400, action="cleanup", rev=state(client)["rev"])
+    assert obsolete.is_dir()
+    target.parent.rmdir()
+    app = client.app.state.cfg.doc["apps"][0]
+    payload = {
+        "kind": "apps",
+        "rev": state(client)["rev"],
+        "item": {**app, "publish": False},
+    }
+    post(client, "config", 400, action="apply", delete="false", **payload)
+    checked = post(client, "config", action="check", **payload)
+    assert any("停用" in s for s in checked["checks"])
+    post(client, "config", action="apply", **payload)
+    assert state(client)["apps"][0]["publish"] is False
