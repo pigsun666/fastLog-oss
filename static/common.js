@@ -101,7 +101,7 @@ const modeInfo = {
   python: ['Python 项目', 'terminal', 'green'],
   compose: ['Docker Compose', 'cube', 'blue'],
   docker: ['Docker 容器', 'cube', 'purple'],
-  none: ['仅日志与监控', 'pulse', 'green'],
+  none: ['未开启部署', 'pulse', 'green'],
   systemd: ['systemd', 'host', 'green'],
   win: ['Windows 服务', 'win', 'blue'],
   shell: ['Shell 脚本', 'terminal', 'purple'],
@@ -123,7 +123,14 @@ const mname = (a) =>
     `<span class="appIcon ${modeInfo[a.mode][2]}">${ic(modeInfo[a.mode][1], 20)}</span>`;
 const appName = (a) =>
   `<div class="ident">${mark(a)}<div><b>${esc(a.name)}</b><small>${esc(a.id)}</small></div></div>`;
-const current = () => S.apps.find((a) => a.id === S.active) || S.apps[0];
+// Pre-0.3.2 monitors were stored under apps. Keep their original IDs and config intact.
+export const legacyMonitor = (a) => a.mode === 'none' && (a.probe === 'url' ||
+  (['http', 'tcp'].includes(a.probe) && !a.logs?.length && !S.adoptions?.some(r => r.id === a.id)));
+export const deploymentApps = () => S.apps.filter(a => !legacyMonitor(a));
+const current = () => {
+  const apps = deploymentApps();
+  return apps.find(a => a.id === S.active) || apps[0];
+};
 const busy = () => S.run?.status === 'running' || !!S.activeTask;
 const actor = (a) =>
   a.mode === 'python'
@@ -199,10 +206,11 @@ const mainTabs = [
   ['apps', '配置中心', 'config'],
 ];
 const settings = [
-  ['apps', '应用', 'apps'],
+  ['apps', '快速开始', 'plus'],
+  ['myApps', '我的应用', 'apps'],
   ['hosts', '服务器与账号', 'host'],
   ['sources', '日志来源', 'folder'],
-  ['checks', '监控与检查', 'pulse'],
+  ['checks', '监控设置', 'pulse'],
   ['system', '系统与访问', 'settings'],
   ['audit', '配置历史', 'history'],
 ];
@@ -220,7 +228,7 @@ function filterBar(ph = '搜索应用名称或 ID') {
   )}`;
 }
 const filtered = () =>
-  S.apps.filter(
+  deploymentApps().filter(
     (a) =>
       (S.filter === '全部环境' || a.env === S.filter) &&
       [a.name, a.id, sourceHost(a.host).name]
@@ -380,7 +388,7 @@ async function refresh() {
   const state = await api('/api/state');
   if (seq !== S.sequence || !S.role) return false;
   Object.assign(S, state);
-  if (!S.apps.some((a) => a.id === S.active)) S.active = S.apps[0]?.id || '';
+  S.active = current()?.id || '';
   return true;
 }
 

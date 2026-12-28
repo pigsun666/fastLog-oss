@@ -132,18 +132,19 @@ def logs(page: Page, origin: str, token: str) -> str:
 
 def configure(page: Page, target: Path, source: str) -> None:
     button(page, "nav:apps", "nav").click()
-    button(page, "new").click()
+    button(page, "qGoal:publish").click()
+    button(page, "scene:new").click()
+    button(page, "setup:site").click()
     expect(button(page, "step:1")).to_have_class("now")
     field(page, "w.name").fill(NAME)
     field(page, "w.id").fill(APP)
-    button(page, "mode:site").click()
     field(page, "w.env").select_option("生产")
     expect(field(page, "w.publish")).not_to_be_checked()
     field(page, "w.publish").locator("..").click()
 
     button(page, "next").click()
     expect(button(page, "step:2")).to_have_class("now")
-    button(page, "mode:first").click()
+    expect(button(page, "mode:first")).to_have_attribute("aria-pressed", "true")
     field(page, "w.parent").fill(str(target.parent))
     field(page, "w.leaf").fill(target.name)
 
@@ -155,10 +156,9 @@ def configure(page: Page, target: Path, source: str) -> None:
 
     button(page, "next").click()
     expect(button(page, "step:4")).to_have_class("now")
-    field(page, f"log.{source}").check()
+    expect(field(page, f"log.{source}")).to_have_count(0)
+    expect(field(page, "w.monitor")).to_have_count(0)
     field(page, "w.probe").select_option("none")
-    if field(page, "w.monitor").is_checked():
-        field(page, "w.monitor").locator("..").click()
 
     button(page, "next").click()
     expect(button(page, "step:5")).to_have_class("now")
@@ -168,7 +168,13 @@ def configure(page: Page, target: Path, source: str) -> None:
     expect(page.locator("#modal h2.centered")).to_contain_text(NAME)
     assert not target.exists(), "Saving configuration must leave the target untouched"
 
-    button(page, f"open:{APP}", "#modal").click()
+    button(page, f"appLogs:{APP}", "#modal").click()
+    field(page, f"linked.{source}").check()
+    button(page, "accept", "#modal").click()
+    expect(page.locator("#modal .modalH")).to_contain_text("核对配置")
+    button(page, "accept", "#modal").click()
+    expect(page.locator("#modal")).not_to_be_visible()
+    button(page, f"open:{APP}", "#appRows").click()
     expect(page.locator(".releaseContent")).to_contain_text("当前已关闭业务发布")
     expect(button(page, "localFile")).to_have_count(0)
     button(page, "nav:system", ".releaseContent").click()

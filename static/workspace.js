@@ -213,7 +213,7 @@ const moreResults = (w) =>
     : '';
 function logs(w) {
   if (w.output) return w.output.html();
-  const add = admin() ? B('addSource', '新增来源', '', 'plus') : '';
+  const add = admin() ? B('qGoal:logs', '接入日志', '', 'plus') : '';
   if (!w.source)
     return `<main class="workspace">${head(
       '日志查看',
@@ -551,36 +551,38 @@ function monitorViews(m) {
         )}</span><small>上次采样 · ${esc(stamp(m.sampled_at))}</small></div>
  ${
    m.platform === 'docker'
-     ? note('当前运行在容器内，只显示已接入的远程应用。')
+     ? note('FastLog 在容器内运行，这里显示已配置的监控目标。')
      : m.resources?.memory
      ? metrics(m)
      : ''
  }
- <section class="card watch"><div class="bar"><h2>应用检查</h2><small>由 FastLog 发起探测</small></div>
+ <section class="card watch"><div class="bar"><h2>监控目标</h2><small>由 FastLog 发起探测</small></div>
  ${
    m.services
      .map((s) => {
-       const a = S.apps.find((x) => x.id === s.id);
-       const title =
-         esc(s.name) +
-         (a ? ' · ' + esc(a.probe === 'url' ? a.url : sourceHost(a.host).name) : s.host ? ' · ' + esc(s.host) : '');
+       const m = s.independent ? S.monitors?.find(x=>x.id===s.id) : null;
+       const a = !s.independent ? S.apps.find((x) => x.id === s.id) : null;
+       const linked = m?.appId && S.apps.find(x=>x.id===m.appId);
+       const target = m || a;
+       const info = target ? (target.probe==='url' ? target.url : sourceHost(target.host).name + (m ? ' · '+m.port+(m.health||'') : '')) : s.host;
+       const title = esc(s.name) + (info?' · '+esc(info):'') + (linked?' · 关联 '+esc(linked.name):'');
        const pre = `<div><b>${title}</b><small>${esc(stamp(s.sampled_at))}</small></div>`;
        return `<div class="watchItem">${pre}
  <div><small>服务状态</small>${badge(
-   a && ['site', 'none'].includes(a.mode) ? '不适用' : serviceLabel(s.state),
+   s.independent || (a && ['site', 'none'].includes(a.mode)) ? '不适用' : serviceLabel(s.state),
    s.state === 'running' ? 'green' : ''
  )}</div>
- <div><small>应用检查</small>${esc(s.health || '未知')}${
+ <div><small>检查结果</small>${esc(s.health || '未知')}${
          s.latency_ms == null ? '' : ' · ' + Number(s.latency_ms) + ' ms'
        }</div>
- <div><small>实测版本</small>${esc(s.version || '未知')}</div>
+ <div><small>实测版本</small>${esc(s.version || (s.independent && !m?.version?'未检查':'未知'))}</div>
  <div class="tools">${
-   a?.logs?.length ? B('log:' + (a.defaultSource || a.logs[0]), '日志', 'link', 'logs') : ''
+   m && admin() ? B('qEditMonitor:'+m.id,'编辑监控','link','edit') : a?.logs?.length ? B('log:' + (a.defaultSource || a.logs[0]), '日志', 'link', 'logs') : ''
  }${a && admin() && hasOutput(a) ? B('showOutput:' + a.id, '运行日志', 'link', 'terminal') : ''}${
          a && admin() && a.mode !== 'none' ? B('open:' + a.id, '控制台', 'link', 'release') : ''
        }</div></div>`;
      })
-     .join('') || '<div class="empty">没有启用持续监控的应用</div>'
+     .join('') || '<div class="empty">还没有启用定期监控的目标</div>'
  }
  </section>
  <section class="card pad watch"><h2>近期状态变化</h2>${
@@ -616,7 +618,7 @@ export function workspace() {
     '运维监控',
     '资源、服务与应用探测结果每 30 秒刷新。',
     B('refreshMonitor', '刷新', '', 'reset') +
-      (admin() ? B('nav:checks', '监控设置', '', 'config') : '')
+      (admin() ? B('nav:checks', '监控设置', '', 'config') + B('qGoal:status','添加监控','primary','plus') : '')
   )}
  <div id="error" class="error" role="alert"></div><div id="monitor">${loader(
    '正在获取监控采样…'

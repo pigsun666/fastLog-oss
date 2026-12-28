@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, Form, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, Form, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -162,12 +162,23 @@ def create_app(home=None, *, sample=False):
         return sampler.snapshot()
 
     @app.get("/api/probe")
-    def probe(app: str, role=admin):
+    def probe(
+        app: str | None = None,
+        watch: str | None = Query(None, alias="monitor"),
+        role=admin,
+    ):
+        if (app is None) == (watch is None):
+            raise ValueError("请选择一个应用或监控")
         data = cfg.current()
-        a = lookup(data["apps"], app)
-        h = lookup(data["hosts"], a["host"])
-        if a["mode"] in {"compose", "docker"}:
-            delivery.require_docker(data, h)
+        if watch is not None:
+            a, h = monitor.standalone(
+                lookup(data["monitors"], watch), {h["id"]: h for h in data["hosts"]}
+            )
+        else:
+            a = lookup(data["apps"], app)
+            h = lookup(data["hosts"], a["host"])
+            if a["mode"] in {"compose", "docker"}:
+                delivery.require_docker(data, h)
         r = monitor._service(a, h)
         return {**r, "healthText": r["health"]}
 

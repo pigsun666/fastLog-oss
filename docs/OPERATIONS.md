@@ -24,6 +24,7 @@
 
 - `settings` 保存监听地址、端口、会话时长、制品上限、磁盘与留存。`feature` 控制发布，`manual` 控制独立启停，`monitor` 控制持续监控，`viewer_download` 控制只读身份下载和导出。
 - `hosts` 只保存远端 Linux 主机，本机在启动时生成。SSH 账号指定用户名和一种认证引用，使用私钥文件绝对路径或 `FASTLOG_OSS_SSH_` 开头的环境变量名。`known_hosts` 必须预先由管理员核对并配置，非默认端口需对应正确的主机条目。只读连接检查不验证启停或写权限。
+- `monitors` 保存独立监控。每项有 `id`、`name`、`enabled` 和可选的 `appId`。网站使用 `probe: url` 和 `url`，服务使用 `probe: http`、`host`、`port`、`health` 以及可选的 `version`，端口只需 `probe: tcp`、`host` 和 `port`。删除关联的应用前，先在监控设置中解除关联。旧版应用的监控保留原配置。新增独立监控后，降级需恢复相应版本的完整备份。
 - `sources` 保存主机、账号、绝对路径、匹配规则与编码。先试读再保存，允许空目录。仅显示根目录和一层子目录内的匹配文件。
 - `apps` 每项对应一个环境、一个目标。`mode` 可以是 `none`、`site`、`shell`、`systemd` 或 `win`。v2 增加 `python`、`compose` 与 `docker`，交付物和运行方式分别记录在 `delivery` 与 `runtime` 中。每个应用独立设置 `publish`、`control`、`monitor`，并按 ID 关联日志。禁用应用发布不会禁用全局日志功能。
 - 网页按当前修订提交修改。直接编辑 YAML 后，用“系统与访问 → 检查外部配置变更”查看差异再确认。自动保存按规范重写整个文件，请另存自定义注释。改监听地址或端口后须重启。

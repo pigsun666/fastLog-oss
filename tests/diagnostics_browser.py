@@ -26,7 +26,7 @@ def main():
             button(page, k, scope).first.click()
 
         click("nav:apps", "nav")
-        click("nav:checks", ".sidebar")
+        click("nav:system", ".sidebar")
         click("editPolicy")
         field(page, "policy.checks").fill("11")
         expect(button(page, "accept", "#modal")).to_be_disabled()

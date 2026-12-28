@@ -1,3 +1,19 @@
+# FastLog OSS v0.3.2 本地验收记录
+
+基于 v0.3.1 的 `dfad9f6`。本轮使用 macOS、Python 3.12、Chromium、本机临时实例和隔离的 Docker 示例。未连接云服务器，未操作生产工程或现有站点。
+
+| 验证范围 | 结果 |
+| --- | --- |
+| 自动测试 | 271 项通过。Ruff 检查通过。FastAPI 测试客户端报告一条关于 httpx 的弃用警告 |
+| 快速开始 | 四个入口可直接使用。只有部署选择新项目或已有项目及项目类型，已有项目可选目录识别 |
+| 界面布局 | 配置首页、部署选择、目录识别、日志、两种监控表单、监控设置、服务器和新建 Python 共 9 个页面在 320、390、780、960、1380 像素宽均未发生页面横向溢出 |
+| 独立监控 | 真实回环 HTTP 和 TCP 测试。模拟公网网址访问、SSH 连接。验证无应用时保存、编辑、暂停、删除、关联与解除，旧网址保留原 ID 并从部署列表排除 |
+| 日志 | 实际文件试读、保存、查看和关联。关联不会写入发布权限，有同一应用的未完成草稿时拒绝覆盖 |
+| 新项目 | 站点首次发布真实 ZIP。Python 验证升级、故障恢复和回退。Compose 验证发现、单服务发布、输出及回退 |
+| 已有项目 | Java 仅核对临时 JAR 与脚本设置，静态网页核对首页且保存不改文件。Python 1.4.2 → 1.5.0 → 1.4.2，Compose 3.12 → 3.13 → 3.12。均完成试跑、接管、发布、回退和撤销，接管不自动添加监控，Compose 的后台任务未改变 |
+
+浏览器验收脚本位于 `tests/`，包括 `quick_browser.py`、`monitor_browser.py`、`browser_flow.py`、`diagnostics_browser.py`、`python_browser.py`、`compose_browser.py`、`adoption_browser.py`、`adoption_compose_browser.py`。需单独安装 Playwright 和 Chromium。试跑及 Compose 还需本机 Docker 和[演练镜像](ADOPTION.md)。本轮没有运行 Windows WinSW 或真实 Java 服务，没有连接真实 SSH 主机和公网网站。
+
 # FastLog OSS v0.3.1 本地验收记录
 
 基于 0.3.0 的 `9f657d7`，使用独立临时实例、回环地址和专用演练项目。没有接入已有站点。第一次测试请从[快捷接入说明](QUICK_START.md)开始。

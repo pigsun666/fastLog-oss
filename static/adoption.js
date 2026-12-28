@@ -54,7 +54,7 @@ function guideFor(s, r) {
 }
 function demoIntro() {
   return S.demo?.spec?.kind === 'python'
-    ? '订单示例已启动。先核对并保存接入目录，识别和仅观察都不用开 Docker 管理。'
+    ? '订单示例已启动。先核对并保存接入目录，识别时不用开 Docker 管理。'
     : 'Compose 示例已启动。先在「系统与访问」开启 Docker 管理并保存，再核对接入目录。';
 }
 export function joinList() {
@@ -87,7 +87,6 @@ export function joinAccess() {
 }
 export function joinBanner(a) {
   const r = recordOf(a.id);
-  if (a.probe === 'url') return note('这是网址检查，只查看能否访问。' + B('nav:monitor', '看运行状态', 'link'));
   if (!r)
     return a.mode === 'none'
       ? note('仅观察 · 可使用当前应用 ID、日志和检查设置。' +
@@ -186,7 +185,7 @@ export function pollJoin() {
         if (S.page === 'adopt' && form?.id === job.id && !form.dirty) {
           resetForm(job.id);
           render();
-        } else if (!activeJoin() && (S.page === 'apps' || S.page === 'release')) {
+        } else if (!activeJoin() && (['apps','myApps','release'].includes(S.page))) {
           render();
         }
       }
@@ -323,7 +322,7 @@ function specForm(s) {
       f('port', '访问端口', isCompose(s) ? '填 0 时按正在运行的程序查找。' : '按实际启动记录填写。', '', 'type="number" min="0" max="65535"') +
       f('health', '检查路径', '请核对实际地址，默认值未经验证。', '/ready')
     )}
-    ${s.kind === 'python' && !s.python ? f('python','运行项目用的 Python 在哪里？','请填写可信的 Python 程序路径。只看状态可返回配置中心，选择“看运行状态”。','/usr/bin/python3') : ''}
+    ${s.kind === 'python' && !s.python ? f('python','运行项目用的 Python 在哪里？','请填写可信的 Python 程序路径。','/usr/bin/python3') : ''}
     <details class="joinFields qIdentity"  ${form.identity ? 'open' : ''}>
       <summary>名称、环境和版本信息</summary>
       ${group(
@@ -336,11 +335,8 @@ function specForm(s) {
         f('timeout', '最长等待秒数', '', '', 'type="number" min="5" max="600"')
       )}
     </details>
-    <details class="joinFields qRuntime" ${form.more ? 'open' : ''}><summary>更多设置 · 启动方式、日志和试跑条件</summary>
+    <details class="joinFields qRuntime" ${form.more ? 'open' : ''}><summary>更多设置 · 启动方式和试跑条件</summary>
     ${s.kind !== 'compose' ? python : ''}${s.kind !== 'python' ? compose : ''}
-    ${S.sources.length ? '<details class="joinFields"><summary>关联文件日志</summary>' +
-      S.sources.map((l) => toggle('joinLog.' + l.id, s.logs.includes(l.id),
-        esc(l.name), esc(sourceHost(l.host).name + ' · ' + l.path))).join('') + '</details>' : ''}
     ${check('stateless', '确认目标为无状态服务', '重建不会丢数据，另开一份不会重复发消息、执行任务或写入业务数据。不确定就先不勾。')}
     </details>
     ${form.id && recordOf(form.id)?.report ? note('重新识别或另存草稿后，需依据新证据重新试运行。', 'warn') : ''}`;
@@ -360,7 +356,7 @@ function aside(s, r) {
     const ok = o.host === s.host && o.account === s.account && o.sourceRoot;
     return `<aside class="card summary joinSummary" id="joinAside">
       <h3>这一步会影响服务吗？</h3>
-      <p class="sub">原程序继续运行。识别会保存核对记录，不切换版本。选择“仅观察”后就可以停下。</p>
+      <p class="sub">原程序继续运行。识别会保存核对记录，不切换版本。核对后可以先停在这里，稍后继续。</p>
       ${ok ? rows([['允许查看', o.sourceRoot]]) : note('第一次使用，请先指定允许查看的项目目录。', 'warn')}
       ${B('onboarding', ok ? '查看接入权限' : '配置接入权限', 'link', 'shield')}
       ${r ? B('joinEvents', '查看操作记录', 'link', 'history') : ''}
@@ -403,8 +399,8 @@ function report(r) {
     r.spec.kind === 'auto' ? '还需要确认启动方式' : '已查看项目，运行状态还需核对';
   const next = candidates ? '选择服务后再检查一次。' :
     !r.spec.port ? '补充实际访问端口，才能检查是否在线。' :
-    d.canTrial ? '只想查看就选“保存为仅观察”。想发布，可以先试跑当前版本。' :
-    '可以先保存观察。想发布，请先解决下面的问题。';
+    d.canTrial ? '下一步可以隔离试跑当前版本。也可以稍后从「我的应用」继续。' :
+    '核对结果已记录。试跑前，请先解决下面的问题。';
   const choices = evidence.map((x, i) => {
     if (!candidates || x.source !== '运行容器' || !x.name.includes(' / ')) return '';
     const ports = [...x.value.matchAll(/(\d+) → (\d+)\/tcp/g)];
@@ -527,7 +523,7 @@ function conclusion(r) {
         ['快速撤销截止', r.undoUntil ? stamp(r.undoUntil) : '以现场复核为准'],
       ] : []),
     ]) +
-    (managed ? `<div class="joinExit">
+    (managed ? `<div class="qRelated"><h3>可选设置</h3><div class="tools">${B('appLogs:' + r.id, '关联日志', '', 'logs')}${B('qMonitor:' + r.id, '添加监控', '', 'pulse')}</div></div><div class="joinExit">
       <h3>交还管理权</h3>
       ${blocked ? note('请先处理待切换候选、核实异常或退回基线。撤销接管不会自动降版。', 'warn') :
         expired ? note('快速撤销窗口已过期。可保留当前入口解除管理。', 'warn') : ''}
@@ -558,10 +554,7 @@ function joinFooter(r) {
     right = B('joinScan', '自动识别', 'primary', 'search');
   } else if (step === 2) {
     left = back(1, '修改来源');
-    const saved = appOf(r.id);
-    right = (saved?.mode === 'none' && saved.monitor && Number(saved.port) === r.spec.port && saved.health === r.spec.health && saved.version === r.spec.version
-      ? B('nav:monitor', '去看运行状态', 'soft', 'pulse')
-      : B('joinObserve', '保存为仅观察', 'soft', 'pulse', r.spec.port || r.spec.logs.length ? '' : 'disabled')) +
+    right = B('nav:myApps', '稍后继续', 'plain') +
       B('joinStep:3', '准备试跑', 'primary', 'next', r.report?.canTrial ? '' : 'disabled');
   } else if (step === 3) {
     left = back(2, '核对识别');
@@ -608,8 +601,8 @@ export function joinPage() {
     (r && ['draft', 'review', 'passed'].includes(r.stage) && !r.busy
       ? B('joinDelete', '删除接入记录', 'plain', 'trash') : '');
   return `<main class="wizard joinWizard">
-    <div class="breadcrumbs">${B('nav:apps', '应用', 'plain', 'back')}${ic('right', 14)}接入已有项目</div>
-    ${head(esc(s.name || '接入已有项目'), '先核对项目，可以只保存观察。' + guideFor(s, r), actions)}
+    <div class="breadcrumbs">${B('nav:myApps', '我的应用', 'plain', 'back')}${ic('right', 14)}接入已有项目</div>
+    ${head(esc(s.name || '接入已有项目'), '先核对项目，再试跑和确认接管。' + guideFor(s, r), actions)}
     ${S.demo?.spec && !form.id && form.step === 1 ?
       note((form.demo ? '已填好本机示例。' : '') + demoIntro() + ' ' +
         B('joinDemo', '填入本机示例', 'soft', 'terminal') +
@@ -691,7 +684,6 @@ async function submitJoin(action, extra = {}, rev = S.rev) {
     }
     resetForm(id);
     render(true);
-    if (action === 'observe') toast('已保存为仅观察，未授权发布或启停');
     if (action === 'draft') toast('接入草稿已保存');
   } finally {
     if (pending?.isConnected) pending.innerHTML = '';
@@ -746,7 +738,7 @@ export function joinAction(k, id, param) {
     case 'onboarding': return openAccess();
     case 'joinRecords':
       return modal('已有项目接入', joinList() || note('尚无接入记录。'),
-        B('close', '关闭') + B('adopt', '接入已有项目', 'primary', 'plus'), null, true);
+        B('close', '关闭') + B('scene:existing', '接入已有项目', 'primary', 'plus'), null, true);
     case 'joinReload': {
       const reload = async () => {
         close();
@@ -799,9 +791,6 @@ export function joinAction(k, id, param) {
           '确认并识别', () => submitJoin('scan'));
       return submitJoin('scan');
     }
-    case 'joinObserve':
-      return confirmBox('保存为仅观察', note('登记应用与日志、监控设置。发布和独立启停保持关闭，原服务保持运行。'),
-        '保存为仅观察', () => submitJoin('observe'));
     case 'joinStop':
       return confirmBox('停止隔离试运行', note('仅请求停止本次试验，系统随后会核实并回收临时容器。'),
         '确认停止', () => submitJoin('stop'), true);
@@ -825,12 +814,6 @@ export function joinValue(k, v) {
   }
   if (!form) return false;
   const s = form.spec;
-  if (k.startsWith('joinLog.')) {
-    const id = k.slice(8);
-    s.logs = v ? [...new Set([...s.logs, id])] : s.logs.filter((item) => item !== id);
-    form.dirty = true;
-    return;
-  }
   if (!k.startsWith('join.')) return false;
   const key = k.slice(5);
   const set = () => {

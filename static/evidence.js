@@ -59,7 +59,7 @@ function editPolicy() {
         S.plan = null;
       }
       if (el.isConnected && $('#modal').open) close();
-      if (S.page === 'checks') render();
+      if (S.page === 'system') render();
       toast('发布健康检查策略已保存');
     }
   );

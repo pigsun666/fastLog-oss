@@ -18,6 +18,9 @@ from .storage import atomic, now, platform, read_json, uid, write_json
 
 
 def dump(data):
+    # Keep files without standalone checks readable by earlier releases.
+    if data.get("monitors") == []:
+        data = {key: value for key, value in data.items() if key != "monitors"}
     return yaml.safe_dump(data, allow_unicode=True, sort_keys=False).encode()
 
 
@@ -220,7 +223,18 @@ class Config:
                 raise ValueError("无效系统设置")
             d["settings"].update(settings)
             d.update(item)
-        elif k in ("apps", "hosts", "sources"):
+        elif k == "app_logs":
+            if (
+                set(item) != {"id", "logs", "defaultSource"}
+                or p.get("creating")
+                or p.get("delete")
+            ):
+                raise ValueError("此处只能修改已有应用的日志关联")
+            app = lookup(d["apps"], item["id"])
+            if self.draft.exists() and read_json(self.draft).get("id") == app["id"]:
+                raise ValueError("此应用有未完成的草稿，请先保存或放弃草稿再关联日志")
+            app.update(logs=item["logs"], defaultSource=item["defaultSource"])
+        elif k in ("apps", "hosts", "sources", "monitors"):
             old = next((x for x in d[k] if x["id"] == item.get("id")), None)
             if p["action"] != "test" and bool(old) == bool(p.get("creating")):
                 raise ValueError("ID 已存在" if old else "资源不存在，请刷新配置")
@@ -255,7 +269,10 @@ class Config:
                 "首次启用 v2，确认后保留旧配置、草稿和任务快照。旧程序不能直接读取 v2"
             )
         servers = [local(), *new["hosts"]]
-        changed = {k: modified(self.doc, new, k) for k in ("hosts", "sources", "apps")}
+        changed = {
+            k: modified(self.doc, new, k)
+            for k in ("hosts", "sources", "apps", "monitors")
+        }
         test = p["action"] == "test"
         if test:
             k = p["kind"]
@@ -272,10 +289,38 @@ class Config:
                 r = logs.preview(s, lookup(servers, s["host"]))
                 checks.extend(r["checks"])
                 result.update({k: v for k, v in r.items() if k != "checks"})
+        direct_action = p["action"] in ("check", "apply")
+        for item in new["monitors"]:
+            preview = (
+                p["action"] == "check"
+                and p.get("kind") == "monitors"
+                and not p.get("delete")
+                and p["item"].get("id") == item["id"]
+            )
+            if not preview and item["id"] not in changed["monitors"]:
+                continue
+            old = next((m for m in self.doc["monitors"] if m["id"] == item["id"]), None)
+            if old and old["enabled"] and item == {**old, "enabled": False}:
+                checks.append("仅暂停监控，无需连接目标")
+                continue
+            if preview:
+                outcome = monitor.preview(
+                    *monitor.standalone(item, {h["id"]: h for h in servers})
+                )
+                result["url_result"] = outcome
+                (checks if outcome["ok"] else warnings).append(outcome["health"])
+            elif item["probe"] == "url":
+                # Revalidate even if the browser skipped the preview or DNS changed.
+                host, port, _ = public_url.parse(item["url"])
+                public_url.resolve(host, port)
+            if item["enabled"] and not new["monitor"]:
+                warnings.append("全局监控已关闭，保存后需开启全局监控才会定期检查")
         for a in new["apps"]:
             direct = a["id"] in changed["apps"] or a["host"] in changed["hosts"]
             if direct or set(a["logs"]) & changed["sources"]:
                 checks.append("影响应用 · " + a["name"])
+            if direct_action and p.get("kind") == "app_logs":
+                continue
             if direct and not test:
                 old = next(
                     (row for row in self.doc["apps"] if row["id"] == a["id"]), None
@@ -290,7 +335,7 @@ class Config:
                 and a["mode"] == "none"
                 and (
                     a["probe"] == "url"
-                    or a["probe"] == "http"
+                    or a["probe"] in ("http", "tcp")
                     and p.get("check_address") is True
                 )
             )
@@ -329,7 +374,12 @@ class Config:
         self.guard(new)
         old = self.doc
         rows = []
-        for key, title in [("hosts", "主机"), ("sources", "日志"), ("apps", "应用")]:
+        for key, title in [
+            ("hosts", "主机"),
+            ("sources", "日志"),
+            ("apps", "应用"),
+            ("monitors", "监控"),
+        ]:
             for ident in sorted(modified(old, new, key)):
                 rows.append(f"{title} {ident}")
         previous = [a for a in old["apps"] if a["id"] in modified(old, new, "apps")]
@@ -465,6 +515,7 @@ class Config:
                 d = deepcopy(self.doc)
                 d["schema_version"] = 2
                 d["apps"] = [item]
+                d["monitors"] = []  # Discovery validates this candidate in isolation.
                 a = normalize(d, self.store)["apps"][0]
                 h = lookup(self.current()["hosts"], a["host"])
                 require_docker(self.doc, h)

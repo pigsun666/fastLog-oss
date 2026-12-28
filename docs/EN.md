@@ -1,4 +1,4 @@
-# FastLog OSS · 0.3.1 local preview
+# FastLog OSS · 0.3.2 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -30,15 +30,17 @@ Native Python releases use an existing service, an immutable source archive and 
 
 The console reads schemas 1, 2 and 3. Review the first upgrade, keep a full independent backup, and only grant Docker access to trusted operators. Docker and journal output are administrator-only. The FastLog container itself still uses mounted logs and dedicated SSH targets for remote work.
 
-## 0.3.1 · Guided setup
+## 0.3.2 · Guided setup
 
-Open 配置中心 → 应用. Choose an availability check, a file log, or release setup. A public URL check supports HTTP on port 80 and HTTPS on port 443, with no redirects or credentials. Choose a registered host for internal HTTP endpoints. Directory discovery covers Python and Compose. It does not launch project code or save an application. Java and static sites use explicit file or directory checks. See the [Chinese step-by-step guide](../static/guide.html). Back up the instance before upgrading. Older versions cannot read the new URL probe field.
+Open 配置中心 → 快速开始. Choose 部署应用 to set up a new or existing deployment. Directory discovery covers Python and Compose. Java and static sites use explicit file or directory checks. Saving settings leaves publishing and continuous monitoring off by default. Release verification runs independently.
+
+Use 接入日志 for a file log, 添加监控 for a public website, an HTTP service or a TCP port, and 添加服务器 for a Linux SSH connection. Each works without creating an application. A URL check supports HTTP on port 80 and HTTPS on port 443, with no redirects or credentials. A TCP check only confirms connectivity. Link a monitor or log to an application later under 我的应用. See the [Chinese step-by-step guide](../static/guide.html). Back up the entire instance before upgrading. Older versions cannot read the new `monitors` list.
 
 ## 0.3.0 · Existing applications
 
 Use `sh Demo-Adoption.command` on macOS or Linux with a local Docker engine. Choose the Python orders service or a Compose API with a separate worker. Read the [local walkthrough](ADOPTION.md) for image prerequisites. The disposable console prints a loopback URL, a temporary admin passphrase and version details. Exit with Ctrl+C after all jobs finish.
 
-Discover a project under an approved directory, save an observation entry, run an isolated trial, prepare the original version and review adoption separately. Only verified single-instance, stateless HTTP services qualify. Trials run with no external network or business mounts and are removed after verification. The first adoption backs up the current configuration before enabling schema 3. Grant publishing separately, prepare and switch a release, then roll back to the original baseline before returning control. Quick handback is available for seven days. Detaching keeps the running entry point and files. Neither workflow restores application data. Review unresolved jobs against the actual service before taking further action.
+Discover a project under an approved directory, review the findings, run an isolated trial, prepare the original version and review adoption separately. Only verified single-instance, stateless HTTP services qualify. Trials run with no external network or business mounts and are removed after verification. The first adoption backs up the current configuration before enabling schema 3. Grant publishing separately, prepare and switch a release, then roll back to the original baseline before returning control. Quick handback is available for seven days. Detaching keeps the running entry point and files. Neither workflow restores application data. Review unresolved jobs against the actual service before taking further action.
 
 ## 0.2.1
 

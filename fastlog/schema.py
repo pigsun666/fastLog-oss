@@ -178,6 +178,30 @@ class Application(Model):
     version: str = ""
 
 
+class MonitorTarget(Model):
+    id: ID
+    name: Name
+    appId: ID | Literal[""] = ""
+    enabled: StrictBool = True
+
+
+class WebsiteMonitor(MonitorTarget):
+    probe: Literal["url"]
+    url: str
+
+
+class PortMonitor(MonitorTarget):
+    probe: Literal["tcp"]
+    host: ID
+    port: Port
+
+
+class HttpMonitor(PortMonitor):
+    probe: Literal["http"]
+    health: str = "/"
+    version: str = ""
+
+
 class Document(Model):
     schema_version: Literal[1, 2, 3] = 1
     feature: StrictBool = False
@@ -188,6 +212,11 @@ class Document(Model):
     hosts: list[Host] = []
     sources: list[Source] = []
     apps: list[Application] = []
+    monitors: list[
+        Annotated[
+            WebsiteMonitor | PortMonitor | HttpMonitor, Field(discriminator="probe")
+        ]
+    ] = []
 
 
 def local():
@@ -460,7 +489,7 @@ def normalize(document, store):
         raise ValueError("监听地址须为有效 IP") from None
     if any(not Path(p).is_absolute() for p in d["settings"]["disks"]):
         raise ValueError("磁盘挂载点须为本机绝对路径")
-    for k in ("hosts", "apps", "sources"):
+    for k in ("hosts", "apps", "sources", "monitors"):
         if len({x["id"].lower() for x in d[k]}) != len(d[k]):
             raise ValueError("资源 ID 不能重复")
     for h in d["hosts"]:
@@ -489,6 +518,24 @@ def normalize(document, store):
             else:
                 del c["key_file"]
     all_hosts = {h["id"]: h for h in [local(), *d["hosts"]]}
+    apps = {a["id"] for a in d["apps"]}
+    for target in d["monitors"]:
+        if target["appId"] and target["appId"] not in apps:
+            raise ValueError(f"监控「{target['name']}」仍关联此应用，请先解除关联")
+        if target["probe"] == "url":
+            public_url.parse(target["url"])
+            continue
+        h = all_hosts.get(target["host"])
+        if not h:
+            raise ValueError(
+                f"监控「{target['name']}」仍使用此主机，请先更换主机或删除监控"
+            )
+        if h["os"] == "Docker":
+            raise ValueError("容器内无法直接检查宿主机端口，请选择已添加的远程主机")
+        if target["probe"] == "http":
+            monitor._path(target["health"])
+            if target["version"]:
+                monitor._path(target["version"])
     sources = {x["id"] for x in d["sources"]}
     targets = []
     units = set()

@@ -45,6 +45,7 @@ import {
   formValue,
   render,
   go,
+  deploymentApps,
 } from './common.js';
 import { activeJoin, joinBanner, joinBlocked, joinList, recordOf } from './adoption.js';
 import { dependencyReport, elapsed } from './evidence.js';
@@ -64,7 +65,7 @@ function releaseRail() {
     ],
     S.statusFilter,
     'aria-label="按状态筛选"'
-  )}</div><div id="railList">${railList()}</div>${B('new', '新建应用', 'plain', 'plus')}</aside>`;
+  )}</div><div id="railList">${railList()}</div>${B('nav:deploy', '部署应用', 'plain', 'plus')}</aside>`;
 }
 export function railList() {
   return (
@@ -168,11 +169,11 @@ export function release() {
     return `<main class="workspace">${head(
       '发布控制台',
       '接入已有的服务或站点，完成配置后再选择制品。',
-      B('adopt', '接入已有项目', '', 'folder') + B('new', '新建应用', 'primary', 'plus')
+      B('nav:deploy', '部署应用', 'primary', 'plus')
     )}${joinList() || '<section class="card empty">尚未配置应用</section>'}<div class="error" id="error" role="alert"></div></main>`;
   return `<div class="layout releaseLayout">${releaseRail()}<main class="content releaseContent"><div class="mobilePick">${select(
     'appPick',
-    S.apps.map((x) => [x.id, x.name + ' · ' + x.env]),
+    deploymentApps().map((x) => [x.id, x.name + ' · ' + x.env]),
     a.id,
     'aria-label="选择应用"'
   )}</div>
@@ -189,7 +190,7 @@ export function release() {
            'terminal'
          )
        : '') +
-     (a.logs.length || !hasOutput(a) ? B('openLogs', '查看日志', '', 'logs') : '') +
+     (a.logs.length ? B('openLogs', '查看日志', '', 'logs') : !hasOutput(a) ? B('appLogs:' + a.id, '关联日志', '', 'logs') : '') +
      B('extra:' + a.id, '', 'icon', 'more', 'aria-label="应用操作"')
  )}
 
@@ -412,7 +413,7 @@ export async function loadRelease() {
     }
     const [, m] = await Promise.all([packageList(a), api('/api/monitor').catch(() => null)]);
     if (seq !== S.pageVersion) return;
-    S.remote[a.id] = m?.services?.find((x) => x.id === a.id);
+    S.remote[a.id] = m?.services?.find((x) => !x.independent && x.id === a.id);
     choose(a, packages(a).find((x) => !x.published)?.id);
   } catch (e) {
     if (seq === S.pageVersion) S.releaseError = e.message;
@@ -949,7 +950,7 @@ export async function releaseAction(k, id, param) {
     case 'serviceOutput':
       return go('logs', 'output:' + a.id);
     case 'openLogs':
-      if (!a.logs.length) return toast('请先在应用配置中关联日志来源。');
+      if (!a.logs.length) return toast('可在「我的应用」的更多操作里关联日志。');
       return go('logs', a.defaultSource || a.logs[0]);
     case 'pkgTab':
       S.releaseError = '';

@@ -450,7 +450,7 @@ class Adoptions:
             )
         app.update(
             probe="http" if s["port"] else "none",
-            monitor=old["monitor"] if old else bool(s["port"]),
+            monitor=old["monitor"] if old else (not managed and bool(s["port"])),
             port=s["port"] or 8080,
             publish=False,
             control=False,

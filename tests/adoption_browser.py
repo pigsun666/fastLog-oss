@@ -138,6 +138,7 @@ def exercise(
 
             click("nav:apps", "nav")
             click("qGoal:publish")
+            click("scene:existing")
             click("qOpen:auto")
             fill("quick.path", spec["directory"])
             click("qCheck")
@@ -149,6 +150,8 @@ def exercise(
             expect(field(page, "quick.health")).to_be_visible(timeout=30000)
             assert not state()["adoptions"]
             click("nav:apps", "nav")
+            click("qGoal:publish")
+            click("scene:existing")
             click("adopt")
             click("importAdoption")
             fill("adoptJSON", json.dumps(data, ensure_ascii=False))
@@ -165,14 +168,10 @@ def exercise(
                 accept()
             expect(page.locator(".joinProof")).to_be_visible(timeout=60000)
             stage("review")
-            click("joinObserve")
-            accept()
-            closed()
-            app = application()
-            assert app["mode"] == "none" and not app["publish"] and not app["control"]
-            click("nav:release", "nav")
-            expect(button(page, "localFile")).to_have_count(0)
-            click("adopt:" + project, ".joinBanner")
+            expect(button(page, "joinObserve")).to_have_count(0)
+            assert not state()["apps"] and not state()["monitors"]
+            click("nav:myApps", ".formFoot")
+            click("adopt:" + project, ".joinList")
             click("joinStep:3", ".formFoot")
             run("trial", "joinStep:5", "passed")
             click("joinStep:5", ".formFoot")
@@ -181,6 +180,9 @@ def exercise(
             run("adopt", "joinPreview:undo", "managed")
             app = application()
             assert app["current"] == original and not app["publish"]
+            assert not app["monitor"] and not state()["monitors"]
+            expect(button(page, "appLogs:" + project)).to_be_visible()
+            expect(button(page, "qMonitor:" + project)).to_be_visible()
             assert not app["control"] and state()["schema_version"] == 3
 
             click("edit:" + project, ".formFoot")

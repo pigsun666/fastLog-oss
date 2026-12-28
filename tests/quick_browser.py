@@ -80,9 +80,26 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     page.locator("#token").fill(token)
     page.locator("#entry button").click()
     click("nav:apps", "nav")
-    expect(button(page, "qOpen:python").first).to_be_visible()
+    expect(page.locator(".qHome .qProject")).to_have_count(4)
+    assert not state()["apps"] and not state()["monitors"]
     dimensions()
-    click("qOpen:python")
+    click("addHost")
+    expect(page.locator("#modal")).to_contain_text("SSH")
+    click("close", "#modal")
+    for kind in ("java", "site", "python", "compose"):
+        click("qGoal:publish")
+        expect(button(page, "qOpen:" + kind)).to_have_count(0)
+        click("scene:new")
+        expect(button(page, "setup:" + kind)).to_be_visible()
+        click("scene:existing")
+        expect(button(page, "qOpen:" + kind)).to_be_visible()
+        expect(field(page, "quick.url")).to_have_count(0)
+        dimensions()
+        click("nav:apps", "nav")
+    click("qGoal:status")
+    expect(field(page, "quick.url")).to_be_visible()
+    expect(button(page, "qMode:dir")).to_have_count(0)
+    dimensions()
     click("qMode:http")
     fill("port", port)
     fill("health", "/ready")
@@ -90,10 +107,11 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     fill("version", "/version")
     save("本机订单")
     expect(page.locator(".watchItem").filter(has_text="本机订单")).to_be_visible()
-    watched = next(a for a in state()["apps"] if a["name"] == "本机订单")
-    assert watched["monitor"] and watched["mode"] == "none"
+    assert not state()["apps"]
+    watched = next(a for a in state()["monitors"] if a["name"] == "本机订单")
+    assert watched["enabled"] and not watched["appId"]
     assert watched["probe"] == "http" and watched["port"] == port
-    reply = page.request.get(origin + "/api/probe", params={"app": watched["id"]})
+    reply = page.request.get(origin + "/api/probe", params={"monitor": watched["id"]})
     assert reply.ok and reply.json()["version"] == VERSION
     print("PASS quick status, actual localhost HTTP and version", flush=True)
 
@@ -102,11 +120,12 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     (logs / "member.log").write_text(LOG_LINE + "\n", encoding="utf-8")
     click("nav:apps", "nav")
     click("qGoal:logs")
-    click("qOpen:java")
+    expect(field(page, "quick.url")).to_have_count(0)
     fill("path", logs)
     save("会员记录")
     expect(page.locator("#logText")).to_contain_text(LOG_LINE)
-    assert any(Path(s["path"]) == logs for s in state()["sources"])
+    source_id = next(s["id"] for s in state()["sources"] if Path(s["path"]) == logs)
+    assert not state()["apps"] and len(state()["monitors"]) == 1
     print("PASS quick log preview and real log viewer", flush=True)
 
     site = tmp / "company"
@@ -115,6 +134,7 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     home.write_bytes(b"<h1>existing site</h1>")
     click("nav:apps", "nav")
     click("qGoal:publish")
+    click("scene:existing")
     click("qOpen:site")
     fill("path", site)
     click("qCheck")
@@ -130,6 +150,68 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     expect(page.locator("#appRows")).to_contain_text("已有官网")
     saved = next(a for a in state()["apps"] if a["name"] == "已有官网")
     assert saved["mode"] == "site" and Path(saved["path"]) == site
+    assert not saved["monitor"] and not saved["logs"]
+    click("appLogs:" + saved["id"], "#modal")
+    field(page, "linked." + source_id).check()
+    click("accept", "#modal")
+    expect(page.locator("#modal .modalH")).to_contain_text("核对配置")
+    click("accept", "#modal")
+    expect(page.locator("#modal")).not_to_be_visible()
+    linked = state()["apps"][0]
+    assert linked["logs"] == [source_id] and linked["defaultSource"] == source_id
+    assert not linked["monitor"]
+    click("extra:" + saved["id"])
+    click("qMonitor:" + saved["id"], "#modal")
+    click("qMode:tcp")
+    expect(field(page, "quick.account")).to_have_count(0)
+    expect(field(page, "quick.health")).to_have_count(0)
+    fill("port", port)
+    click("qCheck")
+    expect(field(page, "quick.appId")).to_have_value(saved["id"])
+    fill("name", "订单端口")
+    click("qSave")
+    expect(page.locator(".watchItem").filter(has_text="订单端口")).to_be_visible()
+    assert state()["apps"] == [linked]
+    monitor = next(m for m in state()["monitors"] if m["probe"] == "tcp")
+    assert monitor["appId"] == saved["id"]
+    mid = monitor["id"]
+    click("nav:checks")
+    dimensions()
+    click("qEditMonitor:" + mid)
+    click("qCheck")
+    field(page, "quick.appId").select_option("")
+    fill("name", "端口检查")
+    click("qSave")
+    expect(page.locator(".content")).to_contain_text("端口检查")
+    assert not next(m for m in state()["monitors"] if m["id"] == mid)["appId"]
+    for action in ("toggleMonitor:", "remove:monitors:"):
+        click(action + mid)
+        click("accept", "#modal")
+        expect(page.locator("#modal")).not_to_be_visible()
+        if action == "toggleMonitor:":
+            expect(button(page, action + mid)).to_have_text("启用")
+    assert len(state()["monitors"]) == 1 and state()["apps"] == [linked]
+    print("PASS optional log and TCP links, edit, unlink, pause, delete")
+
+    new_logs = tmp / "site-logs"
+    new_logs.mkdir()
+    (new_logs / "access.log").write_text("site-online\n", encoding="utf-8")
+    click("nav:myApps", ".sidebar")
+    click("extra:" + saved["id"])
+    click("appLogs:" + saved["id"], "#modal")
+    click("qLinkFile:" + saved["id"], "#modal")
+    fill("path", new_logs)
+    click("qCheck")
+    expect(field(page, "quick.link")).to_be_checked()
+    fill("name", "网站访问记录")
+    click("qSave")
+    expect(page.locator("#logText")).to_contain_text("site-online")
+    result = state()
+    assert result["apps"][0]["defaultSource"] == source_id
+    assert result["apps"][0]["logs"] == [source_id, "site-logs"]
+    assert not result["apps"][0]["monitor"] and len(result["monitors"]) == 1
+    print("PASS new log linked from existing site, preserving the default")
+
     assert (
         list(site.iterdir()) == [home]
         and home.read_bytes() == b"<h1>existing site</h1>"
@@ -142,6 +224,7 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     if os.name == "posix":
         click("nav:apps", "nav")
         click("qGoal:publish")
+        click("scene:existing")
         click("qOpen:java")
         if field(page, "quick.method").count():
             field(page, "quick.method").select_option("shell")
@@ -157,14 +240,15 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
         fill("handoff", tmp / "new-member.jar")
         save("会员服务")
         expect(page.locator("#appRows")).to_contain_text("会员服务")
+        click("close", "#modal")
         saved = next(a for a in state()["apps"] if a["name"] == "会员服务")
+        assert not saved["monitor"]
         assert saved["mode"] == "shell" and jar.read_bytes() == before_jar
         assert not (tmp / "new-member.jar").exists()
         print("PASS JAR and script settings checked without replacing any file")
 
     click("nav:apps", "nav")
     click("qGoal:status")
-    click("qOpen:url")
     fill("url", "http://localhost/private")
     click("qCheck")
     expect(page.locator("#error")).not_to_be_empty()
@@ -179,7 +263,8 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     (source / "VERSION").write_text(VERSION, encoding="utf-8")
     before = state()
     click("nav:apps", "nav")
-    click("qGoal:status")
+    click("qGoal:publish")
+    click("scene:existing")
     click("qOpen:auto")
     fill("path", source)
     click("qCheck")
@@ -202,7 +287,6 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     print("PASS read-only Python directory detection without registering a service")
     click("qBack")
     click("qBack")
-    click("qGoal:publish")
     click("qOpen:auto")
     fill("path", source)
     (source / "compose.yaml").touch()
@@ -229,12 +313,11 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
 
     click("nav:apps", "nav")
     click("qGoal:logs")
-    click("qOpen:compose")
     fill("path", logs)
     with page.expect_popup() as popup:
         page.locator(".qHelp a").first.click()
     guide = popup.value
-    expect(guide.locator("#compose")).to_be_visible()
+    expect(guide.locator("#watch")).to_be_visible()
     assert guide.locator("aside nav a").count() == 12
     for width in (390, 1280):
         guide.set_viewport_size({"width": width, "height": 850})

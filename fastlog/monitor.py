@@ -106,16 +106,21 @@ def _probe(a, h, timeout):
 
 
 def preview(a, h):
-    """Preview only a read-only HTTP check, without registering a service."""
+    """Check a target once without registering it or probing service management."""
     start = time.monotonic()
     if a["probe"] == "url":
         # Surface blocked destinations as an input error, unlike background samples.
         tcp, status, detail = public_url.check(a["url"], PROBE_TIMEOUT)
     else:
         tcp, status, detail = _probe(a, h, PROBE_TIMEOUT)
-    ok = status is not None and 200 <= status < 300
+    ok = (
+        tcp == "ok"
+        if a["probe"] == "tcp"
+        else status is not None and 200 <= status < 300
+    )
     return {
         "ok": ok,
+        "tcp": tcp,
         "http": status,
         "health": detail,
         "latency_ms": round((time.monotonic() - start) * 1000) if tcp == "ok" else None,
@@ -148,6 +153,16 @@ def verify(a, h):
             raise RuntimeError(f"应用验证超时，{detail}")
 
 
+def standalone(item, hosts_by_id):
+    """Standalone checks never inherit service management or account settings."""
+    host = {"id": ""} if item["probe"] == "url" else hosts_by_id[item["host"]]
+    return {**item, "mode": "none", "independent": True}, host
+
+
+def _sample_key(item):
+    return (item.get("independent", False), item["id"])
+
+
 def _service(a, h):
     state = "unknown"
     if a["mode"] in {"python", "compose", "docker"}:
@@ -166,6 +181,7 @@ def _service(a, h):
     tcp, status, detail = _probe(a, h, PROBE_TIMEOUT)
     latency = round((time.monotonic() - start) * 1000) if tcp == "ok" else None
     return {
+        **({"independent": True} if a.get("independent") else {}),
         "id": a["id"],
         "name": a["name"],
         "host": h["id"],
@@ -240,6 +256,9 @@ def _targets(cfg):
             ):
                 continue
             yield app, host
+    for item in cfg.get("monitors", []):
+        if item["enabled"]:
+            yield standalone(item, hosts)
 
 
 class Monitor:
@@ -323,7 +342,7 @@ class Monitor:
                 self._disk_time, self._disk_key = now, paths
             resources = _resources(disks, self._last is not None)
 
-        targets = {a["id"]: (a, h) for a, h in _targets(cfg)}
+        targets = {_sample_key(a): (a, h) for a, h in _targets(cfg)}
         stamp = _now()
         with self._lock:
             self._resources = resources
@@ -412,13 +431,14 @@ class Monitor:
             if runtime not in NATIVE and runtime != "docker":
                 result["status"] = "unsupported"
             for app, host in _targets(cfg):
-                row = self._samples.get(app["id"])
+                row = self._samples.get(_sample_key(app))
                 if row and row[0] == (app, host) and now - row[1] < STALE_AFTER:
                     result["services"].append(dict(row[2]))
                 else:
                     stale = row and row[0] == (app, host)
                     result["services"].append(
                         {
+                            **({"independent": True} if app.get("independent") else {}),
                             "id": app["id"],
                             "name": app["name"],
                             "host": host["id"],

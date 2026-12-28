@@ -51,6 +51,8 @@ def exercise(root, app, port, old, new, verify, sibling, initial, call):
             click("accept", "#modal")
             expect(page.locator("#modal")).not_to_be_visible(timeout=30000)
             click("nav:apps", "nav")
+            click("qGoal:publish")
+            click("scene:new")
             click("setup:compose")
             fill("w.name", "Compose 订单服务")
             fill("w.id", "shop-api")

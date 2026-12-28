@@ -2,6 +2,9 @@
 // A directory lookup is deliberately separate from creating a saved adoption.
 import {
   S,
+  deploymentApps,
+  legacyMonitor,
+  modal,
   B,
   ic,
   esc,
@@ -28,10 +31,12 @@ import {
 import { joinGuide } from './adoption.js';
 
 const goals = {
-  status: ['看运行状态', '看看网站能不能打开', 'pulse'],
-  logs: ['查看日志', '先试读几行记录', 'logs'],
-  publish: ['发布新版本', '先核对，不会立即更新', 'upload'],
+  publish: ['部署应用', '上线新项目，更新已有项目'],
+  logs: ['接入日志', '选日志文件夹，试读几行'],
+  status: ['添加监控', '定期检查网址、服务或端口'],
+  host: ['添加服务器', '保存连接地址和登录账号'],
 };
+const probes = { url: '网站网址', http: '服务地址', tcp: '服务器端口' };
 const types = {
   java: [
     'Java',
@@ -58,7 +63,7 @@ const types = {
     '',
     '只查指定的文件夹。能识别 Python 和 Docker Compose。Java 和静态网页请返回选择相应类型。',
   ],
-  url: ['网站', '', ''],
+  url: ['监控', '', ''],
   file: ['日志', '', ''],
 };
 const adoptable = (t) => ['auto', 'python', 'compose'].includes(t);
@@ -67,45 +72,96 @@ const group = (s) => `<div class="fields">${s}</div>`;
 const label = (goal) => goals[goal][0];
 const guide = (t, l) => joinGuide({ auto: 'choose', url: 'watch', file: 'watch' }[t] || t, l);
 const sub = (s) => `<p class="sub">${s}</p>`;
-const trail = (n) =>
-  `<div class="qSteps" aria-label="第 ${n} 步，共 3 步">${['选用途', '填位置', '确认结果']
+function trail(q) {
+  const labels =
+    q.goal === 'logs'
+      ? ['填写位置', '确认日志']
+      : q.goal === 'status'
+        ? ['填写地址', '确认监控']
+        : q.mode === 'dir'
+          ? ['填写目录', '核对项目', '确认草稿']
+          : ['填写位置', '确认设置'];
+  const n = q.preview ? labels.length : q.found ? 2 : 1;
+  return `<div class="qSteps" aria-label="第 ${n} 步，共 ${labels.length} 步">${labels
     .map(
       (t, i) =>
-        `<span class="${i + 1 <= n ? 'active' : ''}"><b>${i + 1 < n ? ic('check', 14) : i + 1}</b>${t}</span>`
+        `<span class="${i < n ? 'active' : ''}"><b>${i + 1 < n ? ic('check', 14) : i + 1}</b>${t}</span>`
     )
     .join('')}</div>`;
-
+}
+function choice(action, art, name, hint) {
+  return B(
+    action,
+    art + `<span class="between"><span><b>${name}</b><small>${hint}</small></span>${ic('next')}</span>`,
+    'qProject'
+  );
+}
 export function quickStart() {
-  const g = S.quickGoal || 'status';
-  return `<section class="card qStart">
-    <div class="between"><h2>你想先做什么？</h2>${trail(1)}</div>
-    <div class="qGoals">${Object.entries(goals)
-      .map(([k, [t, h, i]]) =>
-        B(
-          'qGoal:' + k,
-          `<span><b>${t}</b><small>${h}</small></span><i>${k === g ? ic('check', 13) : ''}</i>`,
-          'qGoal',
-          i,
-          pressed(k === g)
-        )
+  return `<section class="qHome"><div class="qProjects">${Object.entries(goals)
+    .map(([k, [name, hint]]) =>
+      choice(
+        k === 'host' ? 'addHost' : 'qGoal:' + k,
+        `<span class="qArt ${k}"><img src="/static/task-${k}.svg" alt=""></span>`,
+        name,
+        hint
       )
-      .join('')}</div>
-    <div class="between qTitle"><h2>选一个项目类型</h2>${joinGuide('choose', '怎么分辨项目类型？')}</div>
-    <div class="qProjects">${['java', 'site', 'python', 'compose']
-      .map((k) =>
-        B(
-          'qOpen:' + k,
-          `<span class="qArt ${k}"><img src="/static/quick-${k}.svg" alt=""></span><span class="between"><span><b>${types[k][0]}</b><small>${types[k][1]}</small></span>${ic('next')}</span>`,
-          'qProject'
+    )
+    .join('')}</div></section>`;
+}
+export function deploymentPage() {
+  const isNew = S.scene === 'new';
+  const scene = (k, t, h, i) =>
+    B(
+      'scene:' + k,
+      `<span><b>${t}</b><small>${h}</small></span><i>${S.scene === k ? ic('check', 13) : ''}</i>`,
+      'qGoal',
+      i,
+      pressed(S.scene === k)
+    );
+  const info = {
+    java: '准备好 JAR 和启动方式',
+    site: '第一次发布网页压缩包',
+    python: '准备好 Python 运行环境',
+    compose: '准备好已启动的服务',
+  };
+  return (
+    `<div class="breadcrumbs">${B('nav:apps', '配置中心', 'plain', 'back')}${ic('right', 14)}部署应用</div>` +
+    head('部署应用', '先保存部署设置。发布时，需在发布控制台单独确认。' + joinGuide('start')) +
+    `<section class="card qStart"><h2>项目现在是什么情况？</h2>
+      <div class="qGoals">${scene('new', '部署新项目', '从头配置应用和发布方式', 'plus')}${scene('existing', '接入已有项目', '项目已在运行，先核对它的位置', 'folder')}</div>
+      ${
+        S.scene
+          ? `<div class="between qTitle"><h2>选择项目类型</h2>${joinGuide('choose', '怎么分辨项目类型？')}</div>
+      <div class="qProjects">${['java', 'site', 'python', 'compose']
+        .map((k) =>
+          choice(
+            (isNew ? 'setup:' : 'qOpen:') + k,
+            `<span class="qArt ${k}"><img src="/static/quick-${k}.svg" alt=""></span>`,
+            types[k][0],
+            isNew ? info[k] : types[k][1]
+          )
         )
-      )
-      .join('')}</div>
-    <div class="between qShortcut">${
-      g === 'logs'
-        ? B('qOpen:file', '我只知道日志位置', 'link', 'folder')
-        : B('qOpen:auto', '用目录自动识别', 'link', 'search')
-    }${g === 'status' ? B('qOpen:url', '我只有网址', 'link', 'pulse') : ''}</div>
-  </section>`;
+        .join('')}</div>
+      ${
+        isNew
+          ? sub('静态网页可首次建站。其他类型需先在服务器上准备好对应的运行环境。')
+          : `<div class="between qShortcut"><span>${B('qOpen:auto', '不清楚，自动识别', 'link', 'search')} 仅识别 Python 和 Docker Compose</span><span>${B('adopt', '手动填写或导入接入配置', 'link', 'folder')} ${B('setup:docker', '仅管理已有容器', 'link', 'cube')}</span></div>`
+      }`
+          : ''
+      }
+    </section>`
+  );
+}
+export function savedDeployment(a) {
+  modal(
+    '部署设置已保存',
+    `<div class="successMark">${ic('check', 28)}</div><h2 class="centered">${esc(a.name)} 已保存</h2>
+    <p class="centered sub">还没有发布文件或重启服务。${a.mode === 'docker' ? '单独容器不支持发布。' : a.publish ? '可前往发布控制台核对版本。' : '需要发布时，在应用设置里开启发布权限。'}</p>
+    <div class="qRelated"><h3>还需要什么？（可跳过）</h3><p class="sub">以后也可以在「我的应用」中选择更多操作。</p>
+    <div class="tools">${B('appLogs:' + a.id, '关联日志', '', 'logs')}${B('qMonitor:' + a.id, '添加监控', '', 'pulse')}</div></div>`,
+    B('close', '暂时跳过', a.publish ? 'plain' : 'primary') +
+      (a.publish ? prim('open:' + a.id, '前往发布控制台') : '')
+  );
 }
 function available(q) {
   return S.hosts.filter((h) => {
@@ -146,18 +202,9 @@ function target(q, h) {
     demo: false,
   });
 }
-function start(t, edit) {
-  const goal = edit ? 'status' : S.quickGoal || 'status';
-  const mode =
-    goal === 'logs'
-      ? 'file'
-      : goal === 'status'
-        ? t === 'auto'
-          ? 'dir'
-          : 'url'
-        : adoptable(t)
-          ? 'dir'
-          : t;
+function start(t, edit, appId = '') {
+  const goal = t === 'file' ? 'logs' : t === 'url' ? 'status' : 'publish';
+  const mode = edit?.probe || (adoptable(t) ? 'dir' : t);
   const q = {
     type: t,
     goal,
@@ -172,15 +219,35 @@ function start(t, edit) {
     ext: 'zip',
     publish: false,
     editing: edit || null,
+    legacy: !!edit && legacyMonitor(edit),
+    appId: edit?.appId || appId,
+    link: !!appId,
+    enabled: edit?.enabled ?? edit?.monitor ?? true,
+    origin: S.page,
   };
   const hosts = available(q);
-  target(q, hosts.find((h) => mode === 'dir' && h.id === S.onboarding?.host) || hosts[0]);
+  const preferred = appId
+    ? S.apps.find((a) => a.id === appId)?.host
+    : mode === 'dir'
+      ? S.onboarding?.host
+      : '';
+  target(q, hosts.find((h) => h.id === preferred) || hosts[0]);
   if (mode === 'dir' && q.host === S.onboarding?.host) q.account = S.onboarding.account;
-  if (edit) Object.assign(q, { name: edit.name, url: edit.url, env: edit.env, monitor: edit.monitor });
+  if (edit)
+    Object.assign(q, {
+      name: edit.name,
+      url: edit.url || '',
+      env: edit.env,
+      host: edit.host || q.host,
+      account: edit.account || q.account,
+      port: edit.port || '',
+      health: edit.health || '',
+      version: edit.version || '',
+    });
   S.quick = q;
   go('quick');
 }
-export function editWebsite(a) {
+export function editLegacyMonitor(a) {
   start('url', a);
 }
 function useDemo(q) {
@@ -228,7 +295,14 @@ function httpFields(q) {
         '如 8010',
         '程序接收请求用的号码。',
         'type="number" min="1" max="65535"'
-      ) + f(q, 'health', '检查路径', '如 /ready', '填服务实际提供的路径。')
+      ) +
+        f(
+          q,
+          'health',
+          '检查路径',
+          '如 /ready',
+          q.goal === 'status' ? '填服务实际提供的路径，留空检查首页 /。' : '填服务实际提供的路径。'
+        )
     ) +
     `<details class="qExtra" ${q.version ? 'open' : ''}><summary>同时查看版本（可选）</summary>${f(
       q,
@@ -305,11 +379,7 @@ function siteForm(q) {
 }
 function entry(q) {
   let text = '';
-  if (q.goal === 'status' && !q.editing) {
-    const modes = { url: '我有网址', http: '我知道服务器和端口' };
-    if (adoptable(q.type)) modes.dir = '我有项目目录';
-    text += switches(q, modes);
-  }
+  if (q.goal === 'status' && !q.editing) text += switches(q, probes);
   if (q.mode === 'url') {
     text += f(
       q,
@@ -325,8 +395,30 @@ function entry(q) {
       text +
       note('还没有适合这种方式的服务器。' + B('nav:hosts', '去登记 Linux 服务器', 'link'), 'warn')
     );
+  if (q.goal === 'status') {
+    text += field(
+      '服务器',
+      select(
+        'quick.host',
+        available(q).map((h) => [h.id, h.name]),
+        q.host
+      )
+    );
+    return (
+      text +
+      (q.mode === 'http'
+        ? httpFields(q)
+        : f(
+            q,
+            'port',
+            '要检查的端口',
+            '如 443',
+            '只检查连接是否畅通。',
+            'type="number" min="1" max="65535"'
+          ))
+    );
+  }
   text += hostFields(q);
-  if (q.mode === 'http') return text + httpFields(q);
   if (q.mode === 'file')
     return (
       text +
@@ -371,12 +463,11 @@ function explain(q) {
         '从哪里检查？',
         'FastLog 会从控制台所在的电脑直接访问所选服务器。域名常用的 443 可能只是转发用的号码。',
       ],
-      file: [
-        '日志放在哪里？',
-        q.type === 'site'
-          ? '网站的访问记录通常由提供网页的程序保存。选择这个站点专用的日志文件夹。'
-          : '选择存放运行记录的文件夹。试读后再保存，到“日志查看”就能找到。',
+      tcp: [
+        '端口通了说明什么？',
+        'FastLog 能连上这个端口。它不能证明网页或程序工作正常，也不会采集远程服务器的 CPU 和内存。',
       ],
+      file: ['日志放在哪里？', '选择存放运行记录的文件夹。试读后再保存，到“日志查看”就能找到。'],
     }[q.mode] ||
     (q.found && t === 'python'
       ? [
@@ -393,8 +484,7 @@ function explain(q) {
     ${q.mode === 'dir' ? `<p>${B('onboarding', '查看接入权限', 'link', 'shield')}</p>` : ''}
     ${guide(t, types[t][0] + ' 接入指引')}
     ${q.mode === 'dir' && q.type !== 'auto' ? joinGuide('report', '怎么看识别结果？') : ''}
-    ${q.goal === 'status' && q.type !== 'url' ? joinGuide('watch', '只看状态怎么填？') : ''}
-    ${q.mode === 'dir' && t !== 'python' && !S.settings.docker ? sub('只看网址或日志不需要 Docker。要列出商城等项目里的程序，请先在系统与访问中授权 Docker。' + B('nav:system', '查看设置', 'link')) : ''}
+    ${q.mode === 'dir' && t !== 'python' && !S.settings.docker ? sub('要列出 Compose 项目里的程序，请先在系统与访问中授权 Docker。' + B('nav:system', '查看设置', 'link')) : ''}
     </aside>`;
 }
 function meta(q) {
@@ -407,7 +497,7 @@ function meta(q) {
       '名称可以修改，内部编号会自动生成。',
       'maxlength="80"'
     ) +
-    (q.mode === 'file' || q.editing
+    (q.goal !== 'publish' || q.editing
       ? ''
       : field('使用环境', select('quick.env', ['测试', '预发', '生产'], q.env)))
   );
@@ -440,7 +530,8 @@ function foundPage(q) {
         '平时用哪个文件启动？',
         select('quick.entry', [['', '请选择'], ...r.entries], q.entry)
       );
-    else text += f(q, 'entry', '启动文件（用于发布）', '如 src/main.py', '只看运行状态时可以留空。');
+    else
+      text += f(q, 'entry', '启动文件（用于发布）', '如 src/main.py', '请填写相对项目文件夹的路径。');
     text += sub('文件内容不能证明服务在线。请按实际启动记录核对端口和检查路径。');
   } else {
     if (!r.services.length) return text + note('这个目录暂时没有可以选择的程序。', 'warn');
@@ -515,24 +606,54 @@ function summary(q) {
         ...(result.files || []).slice(0, 3).map((x) => ['文件', x.file]),
       ]) +
       (result.content ? `<pre class="terminal qSample">${esc(result.content)}</pre>` : '') +
-      sub('这里只显示部分记录。保存后可以到“日志查看”继续阅读。');
+      sub('这里只显示部分记录。保存后可以到“日志查看”继续阅读。') +
+      (q.appId
+        ? toggle(
+            'quick.link',
+            q.link,
+            '同时关联到 ' + esc(S.apps.find((a) => a.id === q.appId)?.name),
+            '只会增加这一条日志来源，不会启用监控。'
+          )
+        : '');
   } else if (watch) {
+    const tcp = q.mode === 'tcp';
+    const title = tcp
+      ? r.ok
+        ? '端口可以连接'
+        : '端口暂时连不上'
+      : r.ok
+        ? '这个地址能打开'
+        : '这个地址暂时打不开';
     body =
-      `<h2>${r.ok ? '这个地址能打开' : '这个地址暂时打不开'}</h2>` +
+      `<h2>${title}</h2>` +
       rows([
-        ['检查位置', q.mode === 'url' ? q.url : sourceHost(q.host).name + ' · ' + q.port + q.health],
+        [
+          '检查位置',
+          q.mode === 'url'
+            ? q.url
+            : sourceHost(q.host).name + ' · ' + q.port + (tcp ? '' : q.health || '/'),
+        ],
         ['检查结果', r.health],
-        ...(q.service ? [['只查看', q.service]] : []),
-        ['运行版本', r.version || '未确认'],
-        ...(q.found?.fileVersion ? [['文件标注的版本', q.found.fileVersion]] : []),
+        ...(q.mode === 'http' && q.version ? [['运行版本', r.version || '未确认']] : []),
       ]) +
       (r.ok
-        ? note('只保存访问检查，不改变现有程序。', 'good')
-        : note('可以返回核对地址，也可以先保存，稍后到运维监控再看。', 'warn')) +
-      (q.editing
-        ? toggle('quick.monitor', q.monitor, '定期检查这个网址', '关闭后，仅保留已保存的网址设置。')
-        : '') +
-      (!S.monitor ? note('当前全局监控已关闭，保存后还需在“监控与检查”开启。', 'warn') : '');
+        ? note('保存后可在「运维监控」查看结果。', 'good')
+        : note('可以返回修改地址，或先保存，稍后再查看。', 'warn')) +
+      toggle('quick.enabled', q.enabled, '定期检查', '关闭后只保留设置。') +
+      (!q.legacy && (deploymentApps().length || q.appId)
+        ? field(
+            '关联应用（可选）',
+            select(
+              'quick.appId',
+              [
+                ['', '单独使用'],
+                ...deploymentApps().map((a) => [a.id, a.name + ' · ' + a.env + ' / ' + a.id]),
+              ],
+              q.appId
+            ),
+            '仅用于标明监控对应的应用，不改变发布设置。'
+          )
+        : '');
   } else {
     body =
       '<h2>' +
@@ -581,33 +702,48 @@ export function quickPage() {
     last = !!(preview || found);
   const name = types[q.found?.kind]?.[0] || types[q.type][0];
   const labelCheck = found
-    ? q.goal === 'publish'
-      ? '核对草稿'
-      : '检查地址'
+    ? '核对草稿'
     : dir
       ? '开始识别'
       : q.mode === 'file'
         ? '试读日志'
         : q.goal === 'status'
-          ? '检查网址'
+          ? { url: '检查网址', http: '检查服务', tcp: '检查端口' }[q.mode]
           : '核对位置';
   const labelSave =
     q.goal === 'status'
-      ? '保存并看状态'
+      ? '保存监控'
       : q.goal === 'logs'
         ? '保存并看日志'
         : dir
           ? '保存草稿，继续核对'
           : '保存设置';
+  const task = q.editing ? '编辑监控' : q.goal === 'publish' ? '接入已有项目' : label(q.goal);
+  const desc =
+    q.goal === 'logs'
+      ? '先试读几行日志，不需要新建应用。'
+      : q.goal === 'status'
+        ? '只检查可用性，不会创建应用或执行部署。'
+        : '只查看你指定的位置，不会改文件或重启程序。';
   const canContinue = !found || found.kind === 'python' || !!q.service;
   const form = preview ? summary(q) : found ? foundPage(q) : entry(q);
-  return `<main class="wizard qWizard"><div class="breadcrumbs">${B('nav:apps', '配置中心', 'plain', 'back')}${ic('right', 14)}${esc(name)} · ${label(q.goal)}</div>
+  return `<main class="wizard qWizard"><div class="breadcrumbs">${B('nav:apps', '配置中心', 'plain', 'back')}${ic('right', 14)}${task}</div>
     ${head(
-      preview ? '确认接入结果' : found ? '核对找到的项目' : '项目在哪里？',
-      preview ? '确认后才会保存。' : '只查看你指定的位置，不会改文件或重启程序。',
-      trail(last ? 3 : 2)
+      preview
+        ? q.goal === 'status'
+          ? '确认监控'
+          : q.goal === 'logs'
+            ? '确认日志来源'
+            : dir
+              ? '确认接入草稿'
+              : '确认部署设置'
+        : found
+          ? '核对找到的项目'
+          : task,
+      preview ? '确认后才会保存。' : desc,
+      trail(q)
     )}
-    <div class="wizLayout"><section class="card form"><div class="formTitle between"><h2>${esc(name)}</h2>${badge(label(q.goal), 'green')}</div>
+    <div class="wizLayout"><section class="card form"><div class="formTitle between"><h2>${q.goal === 'status' ? (q.editing || preview ? probes[q.mode] : '要检查什么？') : q.mode === 'file' ? '日志放在哪里？' : esc(name)}</h2>${q.goal === 'publish' ? badge('部署应用', 'green') : ''}</div>
     <div class="formcontent">${form}<div id="error" role="alert" class="error"></div>
     <div aria-live="polite">${q.busy ? loader('正在核对，请稍候…') : ''}</div></div>
     <div class="formFoot">${B('qBack', '上一步', 'plain', 'back')}${
@@ -624,8 +760,8 @@ function idFor(q) {
   const raw =
     q.mode === 'url'
       ? q.url.split('/')[2]
-      : q.mode === 'http'
-        ? 'http-' + q.port
+      : q.goal === 'status'
+        ? q.mode + '-' + q.port
         : q.path.split(/[\\/]/).pop();
   const stem =
     (raw || '')
@@ -634,7 +770,9 @@ function idFor(q) {
       .replace(/^[-_]+|[-_]+$/g, '')
       .slice(0, 39) || 'project';
   const used = new Set(
-    [...S.apps, ...S.sources, ...(S.adoptions || [])].map((x) => x.id.toLowerCase())
+    [...S.apps, ...(S.monitors || []), ...S.sources, ...(S.adoptions || [])].map((x) =>
+      x.id.toLowerCase()
+    )
   );
   let id = stem,
     n = 2;
@@ -642,35 +780,50 @@ function idFor(q) {
   return id;
 }
 function base(q) {
-  const h = q.mode === 'url' ? S.hosts.find((h) => h.transport === 'local') : sourceHost(q.host);
   const id = idFor(q);
   return {
     id,
     name: q.name.trim() || id,
-    host: h.id,
-    account: q.mode === 'url' ? h.accounts[0] : q.account,
+    host: q.host,
+    account: q.account,
   };
 }
+const resourceKind = (q) =>
+  q.mode === 'file' ? 'sources' : q.goal === 'status' && !q.legacy ? 'monitors' : 'apps';
 function appItem(q) {
-  const item = { ...base(q), env: q.env };
   if (q.mode === 'file')
     return { ...base(q), path: q.path, pattern: q.pattern.trim(), encoding: q.encoding };
   if (q.goal === 'status') {
-    const http = q.mode !== 'url';
+    const id = idFor(q);
+    const target =
+      q.mode === 'url'
+        ? { url: q.url }
+        : {
+            host: q.host,
+            port: Number(q.port),
+            ...(q.mode === 'http' ? { health: q.health.trim() || '/', version: q.version.trim() } : {}),
+          };
+    const fields = { id, name: q.name.trim() || id, probe: q.mode, ...target };
+    if (!q.legacy) return { ...fields, enabled: q.enabled, appId: q.appId };
+    const { host, logs, defaultSource, env, timeout, version, port, health } = q.editing;
     return {
-      ...(q.editing
-        ? { logs: q.editing.logs, defaultSource: q.editing.defaultSource, timeout: q.editing.timeout }
-        : {}),
-      ...item,
+      host,
+      account: q.account,
+      logs,
+      defaultSource,
+      env,
+      timeout,
+      version,
+      port,
+      health,
+      ...fields,
       mode: 'none',
-      monitor: q.editing ? q.monitor : true,
+      monitor: q.enabled,
       publish: false,
       control: false,
-      ...(http
-        ? { probe: 'http', port: Number(q.port), health: q.health.trim(), version: q.version.trim() }
-        : { probe: 'url', url: q.url }),
     };
   }
+  const item = { ...base(q), env: q.env };
   const site = q.mode === 'site',
     ext = site ? q.ext : 'jar';
   return {
@@ -679,6 +832,7 @@ function appItem(q) {
     mode: site ? 'site' : q.method,
     publish: q.publish,
     control: false,
+    monitor: false,
     filename: item.id + '.' + ext,
     pattern: '*.' + ext,
     matched: 'wild',
@@ -768,7 +922,7 @@ function authorize(q) {
 function requireHttp(q) {
   if (!/^[0-9]+$/.test(q.port) || +q.port < 1 || +q.port > 65535)
     throw new Error('请填写实际访问端口，从 1 到 65535。');
-  if (!/^\/(?!\/)/.test(q.health.trim()))
+  if (q.mode === 'http' && q.health.trim() && !/^\/(?!\/)/.test(q.health.trim()))
     throw new Error('请填写以 / 开头的实际检查路径，例如 /ready。');
 }
 async function check(q) {
@@ -794,10 +948,10 @@ async function check(q) {
   } else {
     if (q.goal === 'status' && q.mode !== 'url') requireHttp(q);
     if (q.mode === 'url' && !q.url) throw new Error('请先填一个网址。');
-    if (!['url', 'http'].includes(q.mode) && !q.path) throw new Error('请先填写文件或文件夹的位置。');
+    if (q.goal !== 'status' && !q.path) throw new Error('请先填写文件或文件夹的位置。');
     if (q.mode === 'java' && !q.path.toLowerCase().endsWith('.jar'))
       throw new Error('请选择以 .jar 结尾的程序文件。');
-    const kind = q.mode === 'file' ? 'sources' : 'apps';
+    const kind = resourceKind(q);
     const item = appItem(q);
     const rev = S.rev;
     const r = await config('check', kind, item, {
@@ -806,15 +960,16 @@ async function check(q) {
     });
     if (!live(q)) return;
     if (S.rev !== rev) throw new Error('配置已经变化，请重新核对。');
+    if (q.goal === 'status' && !r.url_result) throw new Error('没有收到检查结果，请重新核对。');
     Object.assign(q, { item, preview: r, revision: rev });
   }
   q.name = q.name.trim() || q.item.name;
 }
 async function save(q) {
-  if (!q.preview || !q.name.trim()) throw new Error('请给这个项目起个名字。');
+  if (!q.preview || !q.name.trim()) throw new Error('请填写名称。');
   if (q.revision !== S.rev) throw new Error('配置发生了变化，请返回重新核对。');
   const item = { ...q.item, name: q.name.trim() };
-  if (q.mode !== 'file') item.env = q.env;
+  if (q.goal === 'publish') item.env = q.env;
   const draft = q.mode === 'dir' && q.goal === 'publish';
   if (draft) {
     await api('/api/adopt', {
@@ -826,13 +981,32 @@ async function save(q) {
     });
   } else {
     if (q.goal === 'publish') item.publish = q.publish;
-    if (q.editing) item.monitor = q.monitor;
-    await config('apply', q.mode === 'file' ? 'sources' : 'apps', item, {
+    if (q.legacy) item.monitor = q.enabled;
+    if (resourceKind(q) === 'monitors') Object.assign(item, { enabled: q.enabled, appId: q.appId });
+    await config('apply', resourceKind(q), item, {
       creating: !q.editing,
       rev: q.revision,
     });
   }
   await refresh();
+  if (!live(q)) return;
+  if (q.goal === 'logs' && q.link && q.appId) {
+    const app = S.apps.find((a) => a.id === q.appId);
+    try {
+      if (!app) throw new Error('找不到所选应用。请到「我的应用」重新选择。');
+      await config('apply', 'app_logs', {
+        id: app.id,
+        logs: [...app.logs, item.id],
+        defaultSource: app.defaultSource || item.id,
+      });
+      await refresh();
+    } catch (err) {
+      if (!live(q)) return;
+      go('myApps');
+      modal('日志已保存，关联未完成', note(esc(err.message), 'warn'), B('close', '关闭'));
+      return;
+    }
+  }
   if (!live(q)) return;
   S.quick = null;
   toast(
@@ -842,9 +1016,12 @@ async function save(q) {
         ? '设置已保存，尚未发布。'
         : '已保存'
   );
-  go(draft ? 'adopt' : q.goal === 'logs' ? 'logs' : q.goal === 'status' ? 'monitor' : 'apps', item.id);
-  if (!draft && q.goal === 'publish') {
-    document.querySelector('.listing')?.scrollIntoView({ block: 'start' });
+  if (draft) go('adopt', item.id);
+  else if (q.goal === 'logs') go('logs', item.id);
+  else if (q.goal === 'status') go(q.enabled && S.monitor && !q.editing ? 'monitor' : 'checks');
+  else {
+    go('myApps');
+    savedDeployment(item);
   }
 }
 async function pending(q, fn) {
@@ -879,7 +1056,9 @@ export function quickValue(k, v) {
   if (q.busy) return;
   if (key === 'host' || key === 'account') {
     const h = sourceHost(key === 'host' ? v : q.host);
+    const name = q.name;
     target(q, h);
+    if (q.editing) q.name = name;
     if (key === 'account') q.account = v;
   } else {
     if (key === 'path' && v !== q.path) {
@@ -905,15 +1084,18 @@ export function quickValue(k, v) {
   if (['host', 'method', 'account'].includes(key)) render();
 }
 export function quickAction(k, id, param) {
-  if (k === 'qList') {
-    document.querySelector('.joinList, .listing')?.scrollIntoView({ block: 'start' });
-    return;
-  }
   if (k === 'qGoal') {
-    S.quickGoal = id;
-    render();
-    return;
+    if (id === 'publish') return go('deploy');
+    return start(id === 'logs' ? 'file' : 'url');
   }
+  if (k === 'qLinkFile') return start('file', null, id);
+  if (k === 'qMonitor') return start('url', null, id);
+  if (k === 'qEditMonitor')
+    return start(
+      'url',
+      S.monitors.find((m) => m.id === id)
+    );
+  if (k === 'scene') return go('deploy', id);
   if (k === 'qOpen') return start(id);
   const q = S.quick;
   if (!q || !k.startsWith('q')) return false;
@@ -963,7 +1145,8 @@ export function quickAction(k, id, param) {
         q.found = null;
         q.choice = '';
         q.service = '';
-      } else return go('apps');
+      } else if (q.goal === 'publish') return go('deploy', 'existing');
+      else return go(q.origin === 'adopt' ? 'myApps' : q.origin || 'apps');
       break;
     default:
       return false;

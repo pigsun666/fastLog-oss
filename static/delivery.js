@@ -163,8 +163,8 @@ export function permissions(a) {
   return (
     (reasons.length ? note(esc(reasons.join('。')) + '。可以先保存草稿。', 'warn') : '') +
     (a.mode === 'docker'
-      ? note('单独容器支持日志、监控与授权启停。按镜像发布请选 Docker Compose。')
-      : toggle('w.publish', a.publish, '允许发布', '关闭后跳过制品配置。若也无需配置服务，可选上方「仅日志与监控」。'))
+      ? note('单独容器支持查看输出和授权启停。按镜像发布请选 Docker Compose。')
+      : toggle('w.publish', a.publish, '允许发布', '关闭后仅保存设置。开启后仍需在发布控制台确认发布。'))
   );
 }
 export function managedRuntime(a) {

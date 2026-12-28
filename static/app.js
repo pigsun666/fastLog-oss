@@ -7,6 +7,7 @@ import {
   note,
   close,
   mainTabs,
+  deploymentApps,
   settings,
   S,
   admin,
@@ -37,7 +38,7 @@ import {
 import {
   activeJoin, resumeJoin, openJoin, leaveJoin, joinPage, joinAction, joinValue,
 } from './adoption.js';
-import { quickAction, quickPage, quickValue } from './quick.js';
+import { quickAction, quickPage, quickValue, deploymentPage } from './quick.js';
 
 function top() {
   const focus = ['logs', 'monitor', 'release'].includes(S.page) ? S.page : 'apps';
@@ -60,8 +61,8 @@ function side() {
     .map(([k, t, i]) =>
       B(
         'nav:' + k,
-        t + (k === 'apps' ? '<small>' + S.apps.length + '</small>' : ''),
-        'sideBtn ' + (S.page === k ? 'sel' : ''),
+        t + (k === 'myApps' ? '<small>' + deploymentApps().length + '</small>' : ''),
+        'sideBtn ' + ((S.page === 'deploy' ? 'apps' : S.page) === k ? 'sel' : ''),
         i
       )
     )
@@ -100,7 +101,7 @@ function show(move = false) {
       : ['logs', 'monitor'].includes(p)
       ? workspace()
       : `<div class="layout">${side()}<main class="content">${banner}${
-          p === 'apps' ? applications() : configuration()
+          p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
         }<div class="error" id="error" role="alert"></div></main></div>`;
   $('#app').innerHTML = top() + html;
   document.title =
@@ -110,6 +111,8 @@ function show(move = false) {
       ? S.w.editing
         ? '编辑应用'
         : '新建应用'
+      : p === 'deploy' ? '部署应用'
+      : p === 'quick' ? ({publish:'接入已有项目',logs:'接入日志',status:'添加监控'})[S.quick.goal]
       : mainTabs.concat(settings).find((t) => t[0] === p)?.[1] || '应用') + ' · FastLog OSS';
   if (move) window.scrollTo(0, 0);
 }
@@ -122,13 +125,14 @@ async function navigate(page, id) {
   S.pageVersion++;
   if (page !== 'quick') S.quick = null;
   S.page = page;
+  if (page === 'deploy') S.scene = id || '';
   S.search = '';
   S.filter = '全部环境';
   S.statusFilter = 'all';
   S.subtab = 'pending';
   if (page === 'adopt') return openJoin(id);
   if (page === 'release') {
-    if (id && S.apps.some((a) => a.id === id)) S.active = id;
+    if (id && deploymentApps().some((a) => a.id === id)) S.active = id;
     S.pkg = '';
     S.plan = null;
     S.view = 'loading';

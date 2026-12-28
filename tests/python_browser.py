@@ -63,6 +63,8 @@ def main():
                     page.locator("#token").fill(token)
                     page.locator("#entry button").click()
                     click("nav:apps", "nav")
+                    click("qGoal:publish")
+                    click("scene:new")
                     click("setup:python")
                     fill("w.name", "本地订单服务")
                     fill("w.id", "orders")
