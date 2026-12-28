@@ -2989,3 +2989,77 @@ pre.context {
     row-gap: 10px;
   }
 }
+
+/* Instance checks and read-only environment, storage and package evidence. */
+.policyCard, .dependencyReport {
+  margin-bottom: 18px;
+}
+.policyCard .between, .evidenceTime { flex-wrap: wrap; gap: 10px; }
+.policyCard .kv, .dependencyReport .kv { margin-top: 8px; }
+.evidenceHint, .evidenceTime {
+  margin: 14px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.evidenceList {
+  max-height: min(48vh, 460px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.evidenceList > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.evidenceList > div > :first-child { min-width: 0; }
+.evidenceList p {
+  color: var(--body);
+  font-size: 13px;
+  margin: 3px 0;
+}
+.evidenceList small, .evidenceList code {
+  color: var(--muted);
+  font-size: 12px;
+}
+.evidenceAmount { text-align: right; }
+.evidenceAmount b {
+  display: block;
+  margin-top: 6px;
+  white-space: nowrap;
+  font: 12px var(--mono);
+}
+.rollout > .dependencyReport { min-width: 0; margin: 0; }
+#diagnosticReport, #storageReport, #policyPreview { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .evidenceList { max-height: none; }
+  .policyCard .between { align-items: flex-start; }
+  .evidenceList > div { gap: 8px; }
+}
+
+.termBody .stepEvidence {
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid #ffffff18;
+}
+.termBody .stepEvidence:last-child { border-bottom: 0; }
+.stepEvidence small {
+  display: block;
+  color: #afcbc0;
+  font-size: 11px;
+}
+.stepEvidence .btn.link {
+  flex-shrink: 0;
+  color: #96e3c2;
+  font-size: 12px;
+}
+.stepEvidence .btn.link:hover { color: #fff; }
+#stepSnapshot:not(:empty) { margin-top: 16px; }
+@media (max-width: 540px) {
+  .termBody .stepEvidence { display: grid; }
+  .stepEvidence .btn { justify-self: start; }
+}

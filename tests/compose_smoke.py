@@ -295,7 +295,10 @@ def exercise_api(root, app, port, old, new, verify, sibling, initial, call):
         configure("apps", item)
         candidate = prepare()
         failure = execute("switch", "failed", candidate=candidate)
-        assert failure["recovery"] == "restored", failure["detail"]
+        assert failure["recovery"] == "restored", (
+            failure["detail"],
+            [x["message"] for x in failure["steps"]],
+        )
         assert "503" in str(failure["steps"])
         verify("3.12")
         assert sibling() == initial

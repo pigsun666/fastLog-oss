@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ import time
 from . import pydeps
 from .engine import DeployError
 from .engine_io import Endpoint, digest
-from .engine_services import unit
+from .engine_services import systemctl, unit
 from .hosts import SSH_ERRORS
 
 KIND = "fastlog-python-v1"
@@ -177,7 +178,7 @@ def _state(a, fs, directory):
         name = unit({"mode": "systemd", "unit": runtime["unit"]})
         code, out = fs.command(
             [
-                "systemctl",
+                *systemctl(a,fs),
                 "show",
                 "--property=LoadState,ActiveState,MainPID",
                 "--",
@@ -210,8 +211,7 @@ def _act(a, fs, directory, action):
     if runtime["kind"] == "shell":
         argv = [_scripts(a, fs)[action]]
     else:
-        argv = (["sudo", "-n"] if a.get("sudo") else []) + [
-            "systemctl",
+        argv = systemctl(a,fs,write=True) + [
             action,
             "--",
             unit({"mode": "systemd", "unit": runtime["unit"]}),
@@ -267,21 +267,26 @@ def preview(a, h, artifact, path):
         root = _root(a, fs)
         old = _manifest(a, fs, _link(fs, root), full=False)
         env = pydeps.probe(a, fs)
-        packages, lock_sha, _ = pydeps.source(a, path, env)
+        packages, lock_sha, clean = pydeps.source(a, path, env, check_names=False)
+        report, _ = pydeps.preflight(
+            a, fs, root, path, env, packages, clean, lock_sha, "preview"
+        )
         checks = [
             f"Python {env['python_full_version']} · {env['platform']}",
             f"目标清单包含 {len(packages)} 个锁定依赖",
         ]
-        checks.append(
-            "仅使用包内 wheels/"
-            if a["delivery"]["dependencies"]["source"] == "offline"
-            else "准备时核对登记来源的 wheel 可用性与哈希"
-        )
+        if not packages:
+            checks.append("仅标准库模式，无需安装第三方依赖")
+        elif report["downloadBytes"] is None:
+            checks.append("包源尚未访问，下载量及适配情况将在准备时核对")
+        else:
+            checks.append("已逐包核对 wheel 与锁清单的 SHA-256 哈希")
         return dict(
             version=artifact["version"],
             sha=artifact["sha"],
             checks=checks,
             lock_sha=lock_sha,
+            dependencyReport=report,
             interpreter=_fingerprint(env),
             changes=pydeps.diff(old["packages"], packages),
             warnings=["仅准备候选，不修改在线版本；切换期间服务会短暂中断"],
@@ -294,7 +299,7 @@ def prepare(a, h, plan, path, work, key, note):
         root = _root(a, fs)
         directory = _dir(root, "r-" + key)
         env = pydeps.probe(a, fs)
-        packages, lock_sha, clean = pydeps.source(a, path, env)
+        packages, lock_sha, clean = pydeps.source(a, path, env, check_names=False)
         with path.open("rb") as src:
             sha = digest(src)
         if (
@@ -303,10 +308,22 @@ def prepare(a, h, plan, path, work, key, note):
             or _fingerprint(env) != plan["interpreter"]
         ):
             raise ValueError("制品、依赖清单或解释器已变化，请重新预检")
+        report, tags = pydeps.preflight(
+            a, fs, root, path, env, packages, clean, lock_sha, "prepare"
+        )
         note("创建候选版本 " + directory.name + "，不覆盖已存在的版本")
-        fs.mkdir(directory)
-        pydeps.upload(a, fs, directory / "app", path)
-        tools = pydeps.install(a, fs, directory, env, packages, clean, note)
+        try:
+            fs.mkdir(directory)
+            pydeps.upload(a, fs, directory / "app", path)
+            tools = pydeps.install(
+                a, fs, directory, env, packages, clean, note, report, tags
+            )
+        except (OSError, ValueError) as exc:
+            if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or str(
+                exc
+            ) == "目标文件系统空间不足":
+                raise pydeps.DependencyError(report, "disk") from exc
+            raise
         manifest = dict(
             kind=KIND,
             release=directory.name,
@@ -316,6 +333,7 @@ def prepare(a, h, plan, path, work, key, note):
             interpreter=_fingerprint(env),
             platform=env["platform"],
             packages=packages,
+            dependencyReport=report,
             tools=tools,
             changes=plan["changes"],
             content=_content(a, fs, directory),

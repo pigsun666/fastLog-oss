@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -438,10 +439,42 @@ class Releases:
         return self.view(self.tasks[key])
 
     def run(self, a, h, t, plan):
+        last = datetime.now().astimezone()
+        tick = time.monotonic()
+
+        def evidence(message):
+            nonlocal last, tick
+            end = datetime.now().astimezone()
+            mark = time.monotonic()
+            impact = {
+                "manual": "待核实",
+                "unchanged": "未切换",
+                "restored": "已恢复",
+            }.get(t.get("recovery"))
+            if not impact:
+                if t["action"] == "prepare":
+                    impact = "仅准备候选"
+                elif t["status"] == "success":
+                    impact = "已完成"
+                else:
+                    impact = "核对执行记录"
+            t["steps"].append(
+                dict(
+                    at=end.isoformat(timespec="seconds"),
+                    start=last.isoformat(timespec="milliseconds"),
+                    end=end.isoformat(timespec="milliseconds"),
+                    elapsedMs=round((mark - tick) * 1000),
+                    message=message,
+                    text=message,
+                    impact=impact,
+                )
+            )
+            last, tick = end, mark
+
         def note(message):
             with self.lock:
                 t["detail"] = safe(message)
-                t["steps"].append(dict(at=now(), message=t["detail"]))
+                evidence(t["detail"])
                 self.persist(t)
 
         def verify():
@@ -519,7 +552,7 @@ class Releases:
             )
         finally:
             t["end"] = now()
-            t["steps"].append(dict(at=now(), message=t["detail"]))
+            evidence(t["detail"])
             with self.lock:
                 self.persist(t)
                 self.cfg.busy = ""

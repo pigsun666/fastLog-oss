@@ -17,6 +17,8 @@ import {
   S,
 } from './common.js';
 
+import { dependencyReport, policyText } from './evidence.js';
+
 const captions = { prepare: '确认准备候选版本', switch: '确认正式切换', rollback: '退回上一版' };
 export const canRollback = (a) =>
   !!(staged(a) && a.previous && !a.candidate && S.feature && a.publish && !a.needs);
@@ -119,6 +121,7 @@ export function stagedPicker(a, pkg, disabled) {
         ['候选摘要', c.sha],
         ['保留至', stamp(c.expires)],
       ])}
+      ${dependencyReport(c.dependencyReport)}
       ${delta(a, c.changes)}
       ${note('准备完成，在线版本尚未切换。下一步将重新核对目标、业务版本和恢复条件。')}
     </div>
@@ -164,13 +167,15 @@ export function review(a, q) {
         ['目标路径', q.target],
         [py ? '源码摘要' : '镜像摘要', q.sha],
         ['执行范围', impact],
+        ['实例策略', policyText(q.policy)],
+        ['就绪验证', probeText(a) + ' · 应用超时 ' + a.timeout + ' 秒'],
         ...(prepare
           ? []
           : [
-              ['就绪验证', probeText(a) + ' · 连续 3 次 · 限时 ' + a.timeout + ' 秒'],
               ['失败处理', recovery(a)],
             ]),
       ])}
+      ${dependencyReport(q.dependencyReport)}
       ${delta(a, q.changes)}
       ${diffBlock(q)}
       ${note(

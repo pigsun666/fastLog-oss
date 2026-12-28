@@ -84,6 +84,33 @@ def unit(a):
     return name
 
 
+def user_scope(a):
+    r = a.get("runtime") or {}
+    return r.get("kind") == "systemd" and r.get("scope") == "user"
+
+
+def systemctl(a, fs, *, write=False):
+    """Never guess which service manager owns a unit, or fall back to root."""
+    if not user_scope(a):
+        return (["sudo", "-n"] if write and a.get("sudo") else []) + ["systemctl"]
+    uid = a["runtime"].get("uid")
+    if a.get("sudo") or type(uid) is not int or uid <= 0:
+        raise ValueError("用户服务需要非 root UID，不允许 sudo")
+    code, out = fs.command(["id", "-u"], timeout=5)
+    if code or out.strip() != str(uid):
+        raise ValueError("用户服务绑定的 UID 与当前账号不一致")
+    run = f"/run/user/{uid}"
+    if fs.command(["test", "-S", run + "/bus"], timeout=5)[0]:
+        raise ValueError("用户总线不可用，请核实账号登录和常驻条件")
+    return [
+        "env",
+        "XDG_RUNTIME_DIR=" + run,
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=" + run + "/bus",
+        "systemctl",
+        "--user",
+    ]
+
+
 def _raw_state(a, fs):
     mode = a["mode"]
     if mode == "site":

@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, delivery, logs, monitor
+from . import __version__, delivery, diagnostics, logs, monitor, policy
 from .auth import Sessions
 from .config import Config
 from .releases import Releases, safe
@@ -141,6 +141,10 @@ def create_app(home=None, *, sample=False):
     def config(request: Request, data: dict, role=admin):
         return cfg.handle(data, sessions.actor(request))
 
+    @app.post("/api/policy")
+    def save_policy(request: Request, data: dict, role=admin):
+        return policy.save(cfg, data, sessions.actor(request))
+
     @app.get("/api/monitor")
     def status(role=user):
         return sampler.snapshot()
@@ -211,6 +215,7 @@ def create_app(home=None, *, sample=False):
     def task(key: str, role=admin):
         return queue.history(key)
 
+    app.include_router(diagnostics.router(cfg, queue, sessions.admin_only))
     app.include_router(logs.router(cfg.current, sessions.user, sessions.download))
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     return app

@@ -8,7 +8,7 @@ from copy import deepcopy
 
 from fastapi import HTTPException
 
-from . import delivery, engine, pydeps
+from . import delivery, engine, policy, pydeps
 from .packages import fingerprint
 from .schema import lookup
 from .storage import now, uid
@@ -92,6 +92,7 @@ class Stages:
                 sha=new["sha"],
                 expires=candidate["candidateUntil"],
                 changes=new.get("changes", []),
+                dependencyReport=new.get("dependencyReport"),
             )
         if last:
             before = last["_baseline"]
@@ -138,6 +139,8 @@ class Stages:
         path = None
         with q.lock:
             q.cfg.ensure(rev)
+            rules = q.cfg.policy.copy()
+            policy.ensure(a, rules)
             candidate, last = self.records(a, h)
             if candidate and action != "switch":
                 raise ValueError("已有准备完成的候选，请先切换或放弃")
@@ -156,6 +159,9 @@ class Stages:
                     raise ValueError("请填写有效的发布版本")
                 pkg = {**pkg, "version": expected}
         live = self.live(a, h)
+        live["checks"].append(
+            f"就绪与恢复均需连续 {rules['checks']} 次，间隔 {rules['interval']} 秒，总超时 {a['timeout']} 秒"
+        )
         old = live["current"]
         src = None
         if action == "prepare":
@@ -224,6 +230,7 @@ class Stages:
                 path=path,
                 backup=None,
                 signature=live["fingerprint"],
+                policy=rules,
                 old=old,
                 new=target,
                 identity=live.get("identity", ""),
@@ -240,6 +247,8 @@ class Stages:
             checks=live["checks"],
             warnings=live["warnings"],
             changes=changes or [],
+            dependencyReport=target.get("dependencyReport"),
+            policy=rules,
             missing=[],
             first=False,
         )
@@ -275,7 +284,14 @@ class Stages:
             work = q.store.work / t["id"]
             work.mkdir(mode=0o700)
             note("开始准备，旧服务继续运行")
-            destination = engine2.prepare(a, h, new, path, work, t["id"], note)
+            try:
+                destination = engine2.prepare(a, h, new, path, work, t["id"], note)
+            except Exception as exc:
+                if getattr(exc, "dependency_report", None):
+                    t["dependencyReport"] = exc.dependency_report
+                raise
+            if destination.get("dependencyReport"):
+                t["dependencyReport"] = destination["dependencyReport"]
             if destination["sha"] != t["sha"] or destination["version"] != t["version"]:
                 raise ValueError("准备结果与已确认的制品不一致")
             post = self.live(a, h)
@@ -290,7 +306,9 @@ class Stages:
 
         def verify(expected):
             try:
-                proof = delivery.verify(a, h, expected, note)
+                proof = delivery.verify(
+                    {**a, "_policy": plan["policy"]}, h, expected, note
+                )
             except RuntimeError as e:
                 note(str(e))
                 raise

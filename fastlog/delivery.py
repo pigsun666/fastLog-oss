@@ -4,9 +4,9 @@ import json
 import re
 import time
 
-from . import compose, monitor, native
+from . import compose, monitor, native, policy
 from .engine_io import Endpoint
-from .engine_services import unit
+from .engine_services import systemctl, unit, user_scope
 
 
 def adapter(a):
@@ -91,8 +91,11 @@ def output(a, h, tail, since):
         elif a["mode"] == "systemd" or (
             a["mode"] == "python" and a["runtime"]["kind"] == "systemd"
         ):
+            if user_scope(a):
+                systemctl(a, fs)
             args = [
                 "journalctl",
+                *(["--user"] if user_scope(a) else []),
                 "--no-pager",
                 "--utc",
                 "-o",
@@ -144,20 +147,33 @@ def check_live(a, h, info):
 
 def verify(a, h, expected, note):
     """A running process and an open TCP socket do not prove readiness."""
+    rules = a.get("_policy", policy.DEFAULTS)
+    policy.ensure(a, rules)
     end = time.monotonic() + a["timeout"]
     count = 0
     detail = "HTTP 未就绪"
+    last_failure = None
     while time.monotonic() < end:
         _, status, detail = monitor._probe(
             a, h, max(0.05, min(monitor.PROBE_TIMEOUT, end - time.monotonic()))
         )
         ok = status is not None and 200 <= status < 300
-        if ok and a.get("version") and monitor.version(a, h) != expected:
+        if (
+            ok
+            and a.get("version")
+            and (
+                time.monotonic() >= end
+                or monitor.version(
+                    a, h, max(0.01, min(monitor.PROBE_TIMEOUT, end - time.monotonic()))
+                )
+                != expected
+            )
+        ):
             ok = False
             detail = "版本接口与交付版本不符"
         count = count + 1 if ok else 0
-        if count == 3 and time.monotonic() <= end:
-            evidence = detail + " · 连续 3 次通过"
+        if count == rules["checks"] and time.monotonic() <= end:
+            evidence = detail + f" · 连续 {count} 次通过"
             note(
                 evidence
                 + (
@@ -167,5 +183,8 @@ def verify(a, h, expected, note):
                 )
             )
             return evidence
-        time.sleep(max(0, min(2, end - time.monotonic())))
+        if not ok and detail != last_failure:
+            note(detail + " · 连续通过次数归零")
+            last_failure = detail
+        time.sleep(max(0, min(rules["interval"], end - time.monotonic())))
     raise RuntimeError("就绪验证超时 · " + detail)

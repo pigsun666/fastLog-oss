@@ -33,6 +33,7 @@ import {
   loader,
   S,
   sourceHost,
+  target,
   size,
   stamp,
   serviceLabel,
@@ -45,6 +46,7 @@ import {
   render,
   go,
 } from './common.js';
+import { dependencyReport, elapsed } from './evidence.js';
 import { progress, expectedVersion, stagedPicker, review, resultActions } from './rollout.js';
 const packages = (a) => S.pkgs[a.id] || [],
   chosen = (a) => packages(a).find((x) => x.id === S.pkg);
@@ -200,6 +202,9 @@ export function release() {
       ? '采样于 ' + esc(stamp(S.remote[a.id]?.sampled_at))
       : '未获得最新状态'
   }</span></div><div class="tools">
+ ${
+   managed(a) ? B('storage:' + a.id, '资源占用', 'link', 'folder') : ''
+ }
  ${
    a.mode === 'python' && S.feature && a.publish
      ? B('cleanVersions', '清理旧版本', 'link', 'trash', allowed(a) ? '' : 'disabled')
@@ -566,7 +571,91 @@ async function execute() {
   await track(r);
 }
 
+function taskTarget(a) {
+  if (a.mode === 'compose') return 'compose:' + a.runtime.project + '/' + a.runtime.service;
+  if (a.mode === 'docker') return 'docker:' + a.runtime.container;
+  return target(a);
+}
+function taskSources(r) {
+  const app = S.apps.find((a) => a.id === r.app && a.mode === r.mode &&
+    (!r.hostId || a.host === r.hostId) && (!r.unit || r.unit === a.unit) &&
+    (!r.target || r.target === taskTarget(a)));
+  if (!app) return [];
+  const files = (app.logs || []).map((id) => S.sources.find((s) => s.id === id)).filter(Boolean);
+  return hasOutput(app)
+    ? [{ id: '', name: managed(app) && app.mode !== 'python' ? '容器日志' : 'journald' }, ...files]
+    : files;
+}
+
+function stepOutput(r, s, i, linked) {
+  const start = s.start || s.at, end = s.end || s.at;
+  const timing = s.start
+    ? stamp(start) + ' → ' + stamp(end) + ' · 耗时 ' + elapsed(s.elapsedMs)
+    : stamp(end);
+  return `<div class="stepEvidence"><span>${esc(s.text || s.message)}
+    <small><time>${esc(timing)}</time>${s.impact ? ' · ' + esc(s.impact) : ''}</small></span>
+    ${linked && start && end ? B('stepLogs:' + r.id + ':' + i, '时段日志', 'link', 'logs') : ''}</div>`;
+}
+
+// File search uses wall time in the log, while journal and container records carry UTC offsets.
+function wallTime(timestamp, padding) {
+  const wall = Date.parse(timestamp.slice(0, 19) + 'Z');
+  return new Date(wall + padding).toISOString().slice(0, 19);
+}
+async function stepLogs(id, index) {
+  const page = S.pageVersion;
+  const r = await api(taskPath(id));
+  if (page !== S.pageVersion) return;
+  const s = r.steps[index], sources = taskSources(r);
+  if (!s || !sources.length) throw new Error('应用或日志来源已变更，无法关联此步骤。');
+  const start = s.start || s.at, end = s.end || s.at;
+  const first = Date.parse(start) - 30000, last = Date.parse(end) + 30000;
+  if (!Number.isFinite(first) || !Number.isFinite(last)) throw new Error('缺少有效的步骤时间。');
+  const from = wallTime(start, -30000), to = wallTime(end, 31000);
+  modal(
+    '步骤日志 · ' + r.name,
+    rows([
+      ['步骤', s.text || s.message],
+      ['步骤时段', stamp(start) + ' → ' + stamp(end)],
+      ['线上影响', s.impact || '旧记录未标注'],
+    ]) + note('查询前后各扩展 30 秒。来源按当前配置列出，日志已轮转、容器重建或时间戳缺失时可能无法找到完整记录。') +
+    field('日志来源', select('stepSource', sources.map((src) => [src.id, src.name]), sources[0].id)) +
+    '<div id="stepSnapshot" aria-live="polite"></div>',
+    B('detail:' + id, '返回详情', 'plain', 'back') + B('accept', '查询时段日志', 'primary', 'search'),
+    async () => {
+      const source = formValue('stepSource');
+      if (source) {
+        close();
+        return go('logs', { source, task: r.id, from, to });
+      }
+      const el = $('#stepSnapshot');
+      const since = Math.ceil((Date.now() - first) / 1000);
+      if (since > 604800) {
+        el.innerHTML = note('当前输出只支持最近 7 天。此步骤已超出范围，请检查归档日志。', 'warn');
+        return;
+      }
+      el.innerHTML = loader('正在查询当前实例的输出…');
+      try {
+        const result = await api(query('/api/output', { app: r.app, tail: 2000, since: Math.max(1, since) }));
+        if (!el.isConnected || formValue('stepSource')) return;
+        const lines = result.text.split('\n').filter((line) => {
+          const token = line.split(/\s+/, 1)[0];
+          const at = /^\d{4}-\d{2}-\d{2}T/.test(token) ? Date.parse(token) : NaN;
+          return at >= first && at <= last;
+        });
+        el.innerHTML = lines.length
+          ? '<small>按时间戳筛选当前实例最近 2,000 行，命中 ' + lines.length +
+            ' 行。</small><pre class="terminal">' + esc(lines.join('\n')) + '</pre>'
+          : note('当前实例最近 2,000 行没有匹配输出。记录可能已轮转或超出保留范围。', 'warn');
+      } catch (e) {
+        if (el.isConnected && !formValue('stepSource')) el.innerHTML = note(esc(e.message), 'warn');
+      }
+    }, true
+  );
+}
+
 function taskBody(r) {
+  const linked = taskSources(r).length > 0;
   const end = r.status === 'running' ? Date.now() : Date.parse(r.end || r.steps.at(-1)?.at);
   const seconds = Math.max(0, Math.floor((end - Date.parse(r.stamp)) / 1000));
   return `<div id="taskBody"><div class="terminal"><div class="termH">${ic(
@@ -576,14 +665,9 @@ function taskBody(r) {
     Number.isFinite(seconds) ? seconds + ' 秒' : ''
   }</span></div><div class="termBody">${
     r.steps
-      .map(
-        (s) =>
-          `<div><time>${esc(stamp(s.at).split(' ').pop())}</time><span>${esc(
-            s.message
-          )}</span></div>`
-      )
+      .map((s, i) => stepOutput(r, s, i, linked))
       .join('') || '<p>暂无任务输出</p>'
-  }</div></div></div>`;
+  }</div></div>${linked ? '' : '<small>当前没有可关联的日志，或应用目标已变更。</small>'}</div>`;
 }
 function taskResult(r) {
   const settled = staged(r) && ['switch', 'rollback'].includes(r.action) && r.status !== 'running';
@@ -602,6 +686,7 @@ function taskResult(r) {
     rows([
       ['操作', actions[r.action]],
       ['开始时间', stamp(r.stamp)],
+      ['结束时间', r.end ? stamp(r.end) : r.status === 'running' ? '正在执行' : '未记录'],
       ['操作会话', r.actor?.session ? '管理员 · ' + r.actor.session + ' · ' + r.actor.client : '—'],
       ['主机', r.host],
       ['目标路径', r.target],
@@ -615,6 +700,7 @@ function taskResult(r) {
       ['备份参考', r.backup || '—'],
       ['人工核实', r.resolved ? stamp(r.resolvedAt) + ' · ' + r.resolved : '—'],
     ]) +
+    dependencyReport(r.dependencyReport) +
     taskBody(r)
   );
 }
@@ -818,6 +904,10 @@ async function cleanVersions(a) {
 }
 
 export function releaseValue(k, v) {
+  if (k === 'stepSource') {
+    $('#stepSnapshot').innerHTML = '';
+    return;
+  }
   if (k === 'appPick') return go('release', v);
   if (k === 'pkg') {
     S.releaseError = '';
@@ -840,7 +930,7 @@ export function releaseValue(k, v) {
   }
   return false;
 }
-export async function releaseAction(k, id) {
+export async function releaseAction(k, id, param) {
   const a = current();
   switch (k) {
     case 'cleanVersions':
@@ -897,6 +987,8 @@ export async function releaseAction(k, id) {
       return history();
     case 'detail':
       return detail(id);
+    case 'stepLogs':
+      return stepLogs(id, Number(param));
     case 'task': {
       close();
       const task = await api(taskPath(id));

@@ -54,6 +54,11 @@ export async function loadWorkspace(id) {
     render(true);
     return monitor(work);
   }
+  const period = id && typeof id === 'object' ? id : null;
+  if (period) {
+    id = period.source;
+    if (!S.sources.some((x) => x.id === id)) throw new Error('此日志来源已变更，请重新选择。');
+  }
   const desired = id || S.log;
   const stream =
     streams().find((a) => 'output:' + a.id === desired) ||
@@ -68,6 +73,7 @@ export async function loadWorkspace(id) {
   S.log = src?.id;
   work = {
     source: src,
+    period,
     file: '',
     files: [],
     encoding: src?.encoding?.toUpperCase() || encodings[0],
@@ -138,6 +144,7 @@ async function chooseFile(w, file) {
     reset: false,
   };
   render();
+  if (work.period) return search(work, 'find');
   await tail(work);
 }
 function watch(w) {
@@ -218,6 +225,9 @@ function logs(w) {
   const fileOptions = fileChoices(w);
   return `<main class="workspace reading">
  ${head('日志查看', esc(w.source.name), B('refreshLogs', '刷新列表', '', 'reset') + add)}
+ ${w.period ? note('来自发布任务 ' + esc(w.period.task) +
+   '。按任务所在时区填入前后各 30 秒，可按文件时间调整。' +
+   B('detail:' + w.period.task, '返回任务详情', 'link', 'back')) : ''}
  <section class="card pad logTools"><div class="logSelectors">
  ${field('日志来源', select('source', sourceChoices(), w.source.id))}
  ${field(
@@ -232,7 +242,7 @@ function logs(w) {
    w.loading
      ? loader('正在读取目录…')
      : !w.files.length
-     ? '<div class="empty">没有找到匹配文件。</div>'
+     ? '<div class="empty">' + (w.period ? '此时段没有可查文件，日志可能已经轮转或清理。' : '没有找到匹配文件。') + '</div>'
      : ''
  }
  ${
@@ -251,14 +261,14 @@ function logs(w) {
      ['single', '当前文件'],
      ['all', '所有已加载文件'],
    ],
-   'single',
+   w.period ? 'all' : 'single',
    'aria-label="搜索范围"'
  )}
  ${B('find', '搜索', 'primary', 'search')}${B('toggleRange', '时间与选项', 'plain', 'down')}
  </form>
- <div id="range" class="logSelectors" hidden>
- ${field('开始时间', input('start', '', '', 'type="datetime-local" step="1"'))}
- ${field('结束时间', input('end', '', '', 'type="datetime-local" step="1"'))}
+ <div id="range" class="logSelectors" ${w.period ? '' : 'hidden'}>
+ ${field('开始时间', input('start', w.period?.from, '', 'type="datetime-local" step="1"'))}
+ ${field('结束时间', input('end', w.period?.to, '', 'type="datetime-local" step="1"'))}
  ${toggle('ignoreCase', false, '忽略大小写')}
  <div class="tools">${input('at', '', 'HH:MM:SS', 'aria-label="定位时间"')}${B(
          'locate',
@@ -272,7 +282,7 @@ function logs(w) {
  <div id="error" class="error" role="alert"></div></section>
  <div id="matches"></div>
  ${
-   w.file
+   w.file && !w.period
      ? `<section class="card output"><div class="bar"><h2>${esc(w.file)}</h2><div class="tools">
  ${
    canDownload()
@@ -329,7 +339,9 @@ function matchList(w) {
          'plain hit'
        )
      )
-     .join('') || (s.finished ? '<div class="empty">没有找到匹配项</div>' : '')
+     .join('') || (s.finished ? '<div class="empty">' +
+       (w.period ? '此时段未找到匹配记录。可能已轮转、未加载或时间格式不匹配。' : '没有找到匹配项') +
+       '</div>' : '')
  }</div></section>`;
 }
 async function search(w, mode) {
@@ -464,6 +476,7 @@ export async function workspaceAction(k, id) {
       return context(w, +id);
     case 'switchFile':
       close();
+      w.period = null;
       return chooseFile(w, w.search.hits[id].file);
     case 'download':
       return download(query('/api/download', fileParams(w)));

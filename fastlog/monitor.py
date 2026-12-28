@@ -47,15 +47,13 @@ def _path(path):
     return path
 
 
-def version(a, h):
+def version(a, h, timeout=PROBE_TIMEOUT):
     """Only publish a version identifier, never arbitrary response content."""
     if not a.get("version"):
         return ""
     try:
         host, port = _target(a, h)
-        with closing(
-            http.client.HTTPConnection(host, port, timeout=PROBE_TIMEOUT)
-        ) as conn:
+        with closing(http.client.HTTPConnection(host, port, timeout=timeout)) as conn:
             conn.request("GET", _path(a["version"]))
             with conn.getresponse() as response:
                 if not 200 <= response.status < 300:

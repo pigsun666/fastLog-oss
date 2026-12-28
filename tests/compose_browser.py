@@ -55,6 +55,8 @@ def exercise(root, app, port, old, new, verify, sibling, initial, call):
             fill("w.name", "Compose 订单服务")
             fill("w.id", "shop-api")
             field(page, "w.env").select_option("生产")
+            expect(field(page, "w.publish")).not_to_be_checked()
+            field(page, "w.publish").locator("..").click()
             click("next")
             fill("runtime.directory", root)
             fill("runtime.project", target["project"])

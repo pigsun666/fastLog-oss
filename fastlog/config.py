@@ -12,7 +12,7 @@ from copy import deepcopy
 import yaml
 from fastapi import HTTPException
 
-from . import engine, hosts, logs
+from . import engine, hosts, logs, policy
 from .schema import V2, Application, local, lookup, normalize, requires_v2, systemd
 from .storage import atomic, now, platform, read_json, uid, write_json
 
@@ -86,6 +86,8 @@ class Config:
         self.draft = store.home / "config" / ".draft.json"
         self.history = store.home / "config" / "history"
         self.busy = ""
+        self.policy_file = store.config.parent / "health-policy.json"
+        self.policy = policy.read(self.policy_file)
         self.refresh = lambda: None
         self.guard = lambda new: None
         self.cleanup = lambda *args: {"count": 0, "bytes": 0}
@@ -147,6 +149,7 @@ class Config:
 
     def rev(self):
         h = hashlib.sha256(self.accepted)
+        h.update(repr(sorted(self.policy.items())).encode())
         for content in (
             self.disk(),
             self.read(self.draft) if self.draft.exists() else b"",
@@ -179,10 +182,13 @@ class Config:
                 audit=audit,
                 draft=read_json(self.draft) if self.draft.exists() else None,
                 activeTask=self.busy,
+                policy=self.policy.copy(),
                 paths={"config": str(self.store.config), "data": str(self.store.data)},
             )
 
     def ensure(self, rev, external=False):
+        if policy.read(self.policy_file) != self.policy:
+            raise HTTPException(409, "检查策略文件已变更，请重启并核对")
         if rev != self.rev():
             raise HTTPException(409, "配置已更改，请刷新后重新核对")
         if self.pending() and not external:
@@ -234,6 +240,9 @@ class Config:
 
     def inspect(self, new, p):
         checks = ["格式与关联检查通过"]
+        for app in new["apps"]:
+            if app["mode"] in {"python", "compose"} and app["publish"]:
+                policy.ensure(app, self.policy)
         warnings = []
         result = dict(checks=checks, warnings=warnings, diff=changes(self.doc, new))
         if new["schema_version"] != self.doc["schema_version"]:

@@ -6,16 +6,23 @@ import hashlib
 import json
 import re
 import stat
+import time
 from pathlib import PurePosixPath
+from urllib.parse import quote
 
 from packaging.requirements import InvalidRequirement, Requirement
-from packaging.utils import canonicalize_name
+from packaging.utils import (
+    InvalidWheelFilename,
+    canonicalize_name,
+    parse_wheel_filename,
+)
 from packaging.version import InvalidVersion, Version
 
-from .engine_archive import python_archive
-from .engine_io import BLOCK
+from .engine_archive import MAX_ENTRIES, python_archive
+from .engine_io import BLOCK, digest
 
 MAX_LOCK = 1024 * 1024
+ENV_RESERVE = 64 * 1024**2
 
 # These fixed programs run the explicitly configured host Python, not app code.
 # -I -S -B also keeps probes from importing user site, .pth or pycache files.
@@ -42,6 +49,63 @@ if len(roots)!=1 or roots[0].resolve()!=roots[0]: sys.exit(1)
 print(json.dumps([(d.name,d.version) for d in
     importlib.metadata.distributions(path=[str(roots[0])])]))
 """
+# Keep this out of probe(): disk space changes constantly and must not change the
+# interpreter fingerprint of an already deployed version. Only use the target
+# interpreter's own bundled installer to derive tags, never the app or its venv.
+_TARGET = """
+import importlib.util,json,pathlib,shutil,sys,sysconfig
+info=dict(free=shutil.disk_usage(sys.argv[1]).free,
+          venv=importlib.util.find_spec('venv') is not None,pip=False,tags=[])
+if sys.argv[2]=='1':
+    try:
+        import ensurepip
+        info['pip']=bool(ensurepip.version())
+        roots=[pathlib.Path(ensurepip.__file__).parent/'_bundled']
+        wheel_dir=sysconfig.get_config_var('WHEEL_PKG_DIR')
+        if wheel_dir and pathlib.Path(wheel_dir).is_absolute():roots.append(pathlib.Path(wheel_dir))
+        wheel=next(f for root in roots for f in root.glob('pip-*.whl')
+                   if f.name.startswith('pip-'+ensurepip.version()+'-'))
+        sys.path.insert(0,str(wheel))
+        from pip._vendor.packaging.tags import sys_tags
+        info['tags']=[str(tag) for tag in sys_tags()]
+    except (ImportError,AttributeError,OSError,StopIteration,ValueError):
+        pass
+print(json.dumps(info))
+"""
+
+_ISSUES = {
+    "missing": ("缺少依赖", "请补齐锁定版本的 wheel 及全部传递依赖，再重新预检"),
+    "platform": (
+        "wheel 平台或解释器不匹配",
+        "请提供适配目标 Python、ABI 和系统架构的 wheel",
+    ),
+    "hash": (
+        "wheel 哈希与锁清单不符",
+        "请核对制品来源及锁清单，重新获取可信 wheel 后重试",
+    ),
+    "source": ("无法访问登记包源", "请检查目标主机到登记包源的连接、证书及访问权限"),
+    "disk": (
+        "目标文件系统空间不足",
+        "请清理无引用的残留或扩容，保留当前和可回退版本后重试",
+    ),
+    "venv": ("无法创建虚拟环境", "请检查目标解释器的 venv 模块、目录权限及空间"),
+    "pip": (
+        "缺少可用的 ensurepip",
+        "请改用包含 ensurepip 的解释器，或由维护者补齐对应组件",
+    ),
+    "check": ("pip check 未通过", "请核对并重新锁定全部传递依赖"),
+    "install": ("离线安装失败", "请核对 wheel 格式、锁定版本及安装权限"),
+}
+
+
+class DependencyError(ValueError):
+    """Only expose controlled diagnostics. Raw pip output can contain credentials."""
+
+    def __init__(self, report, code, package=""):
+        message, hint = _ISSUES[code]
+        report["problem"] = dict(code=code, package=package, message=message, hint=hint)
+        self.dependency_report = report
+        super().__init__(message + (" " + package if package else "") + "。" + hint)
 
 
 def host_python(a, fs, program, *args, timeout=25, limit=4096):
@@ -125,7 +189,7 @@ def locked(data, strategy, env):
     return packages, ("\n".join(lines) + "\n").encode()
 
 
-def source(a, path, env):
+def source(a, path, env, *, check_names=True):
     dep = a["delivery"]["dependencies"]
     with python_archive(a, path) as (files, reader):
         if (
@@ -140,7 +204,7 @@ def source(a, path, env):
         with reader(files[dep["lock"]]) as f:
             raw = f.read(MAX_LOCK + 1)
         packages, clean = locked(raw, dep["strategy"], env)
-        if packages and dep["source"] == "offline":
+        if check_names and packages and dep["source"] == "offline":
             wheel_names = {
                 canonicalize_name(k.split("/")[-1].split("-")[0])
                 for k in files
@@ -150,6 +214,193 @@ def source(a, path, env):
             if missing:
                 raise ValueError("离线 wheels/ 缺少依赖 " + ", ".join(missing[:10]))
         return packages, hashlib.sha256(raw).hexdigest(), clean
+
+
+def _size(member):
+    return member.file_size if hasattr(member, "file_size") else member.size
+
+
+def _cache(a, root, env, clean):
+    index = a.get("_index") or "https://pypi.org/simple"
+    identity = json.dumps(["pypi", index, env], sort_keys=True).encode()
+    return root / "cache" / "wheels" / hashlib.sha256(identity + clean).hexdigest()
+
+
+def _target(a, fs, folder, packages):
+    code, out = host_python(
+        a, fs, _TARGET, str(folder), "1" if packages else "0", limit=MAX_LOCK
+    )
+    try:
+        data = json.loads(out)
+        if (
+            code
+            or type(data["free"]) is not int
+            or not isinstance(data["tags"], list)
+            or not all(isinstance(tag, str) for tag in data["tags"])
+            or type(data["pip"]) is not bool
+            or type(data["venv"]) is not bool
+        ):
+            raise ValueError
+        return data
+    except (KeyError, ValueError, TypeError):
+        raise ValueError(
+            "无法核对目标空间和依赖安装能力，请检查解释器和部署目录"
+        ) from None
+
+
+def _wheel_names(fs, folder):
+    """Only the immediate children of an approved directory are wheel candidates."""
+    if not stat.S_ISDIR(fs.canonical(folder).st_mode):
+        raise ValueError("目标 wheel 目录无效")
+    entries = (
+        (e.filename for e in fs.ftp.listdir_iter(str(folder)))
+        if fs.remote
+        else (e.name for e in folder.iterdir())
+    )
+    for count, name in enumerate(entries, 1):
+        if count > MAX_ENTRIES:
+            raise ValueError("wheel 目录文件过多，请按应用拆分目录")
+        if re.fullmatch(r"[a-zA-Z0-9_.+!-]+\.whl", name):
+            yield name
+
+
+def _hashes(clean):
+    pins = {}
+    for line in clean.decode().splitlines():
+        pin, *hashes = line.split(" --hash=sha256:")
+        pins[pin.split("==")[0]] = {h.lower() for h in hashes}
+    return pins
+
+
+def _verify_wheels(report, clean, tags, names, read_wheel, *, cached=False):
+    """Rank against the target's tags, never the console host's tags."""
+    approved = _hashes(clean)
+    ranks = {tag: i for i, tag in enumerate(tags)}
+    by_pin = {}
+    for filename in names:
+        try:
+            name, version, build, offered = parse_wheel_filename(filename)
+        except InvalidWheelFilename:
+            continue
+        if name not in approved:
+            continue
+        rank = min(
+            (ranks.get(str(tag), len(ranks)) for tag in offered), default=len(ranks)
+        )
+        # Some distributions split pip's vendored tag library from ensurepip.
+        # Prefer a universal Python 3 build in that case. Leave native tags
+        # unconfirmed for the target installer to decide.
+        if not ranks and any(str(tag) == "py3-none-any" for tag in offered):
+            rank = -1
+        by_pin.setdefault((name, version), []).append((rank, build, filename))
+    chosen = {}
+    failures = []
+    for row in report["packages"]:
+        row.update(verified=None, bytes=None, elapsedMs=None, cacheHit=False)
+        name = row["name"]
+        options = by_pin.get((name, Version(row["version"])), [])
+        if not options:
+            row["compatibility"] = "missing"
+            failures.append(("missing", name))
+            continue
+        choices = [item for item in options if not ranks or item[0] < len(ranks)]
+        if not choices:
+            row["compatibility"] = "incompatible"
+            failures.append(("platform", name))
+            continue
+        row["cacheHit"] = cached
+        started = time.monotonic()
+        for rank, _, filename in sorted(choices):
+            size, sha = read_wheel(filename)
+            row.update(
+                bytes=size,
+                verified=sha in approved[name],
+                compatibility="compatible" if ranks or rank == -1 else "unknown",
+            )
+            if row["verified"]:
+                chosen[name] = (filename, sha)
+                break
+        row["elapsedMs"] = round((time.monotonic() - started) * 1000, 2)
+        if not row["verified"]:
+            failures.append(("hash", name))
+    if failures:
+        code, package = failures[0]
+        raise DependencyError(report, code, package)
+    return chosen
+
+
+def _verify_directory(fs, folder, report, clean, tags, cached):
+    def read(name):
+        path = folder / name
+        attr = fs.canonical(path)
+        if not attr or not stat.S_ISREG(attr.st_mode):
+            raise ValueError("wheel 文件已变化，请重新预检")
+        return attr.st_size, fs.sha(path)
+
+    try:
+        return _verify_wheels(
+            report, clean, tags, _wheel_names(fs, folder), read, cached=cached
+        )
+    except FileNotFoundError:
+        raise DependencyError(
+            report, "missing", report["packages"][0]["name"]
+        ) from None
+
+
+def preflight(a, fs, root, path, env, packages, clean, lock_sha, phase):
+    """Read-only capacity and artifact checks. A cold index is never queried here."""
+    dep = a["delivery"]["dependencies"]
+    source_name = dep["source"] if packages else "stdlib"
+    target = _target(a, fs, root / "releases", packages)
+    report = dict(
+        phase=phase,
+        lockSha=lock_sha,
+        python=env["python_full_version"],
+        platform=env["platform"],
+        source=source_name,
+        downloadBytes=None if source_name == "pypi" else 0,
+        freeBytes=target["free"],
+        packages=[
+            dict(
+                name=k,
+                version=v,
+                source=source_name,
+                cacheHit=False,
+                compatibility="unknown",
+                bytes=None,
+                verified=None,
+                installed=None,
+                elapsedMs=None,
+            )
+            for k, v in sorted(packages.items())
+        ],
+    )
+    tags = target["tags"]
+    with python_archive(a, path) as (files, reader):
+        report["requiredBytes"] = sum(_size(i) for i in files.values()) + ENV_RESERVE
+        if report["freeBytes"] < report["requiredBytes"]:
+            raise DependencyError(report, "disk")
+        if not target["venv"]:
+            raise DependencyError(report, "venv")
+        if packages and not target["pip"]:
+            raise DependencyError(report, "pip")
+        if source_name == "offline":
+
+            def read(name):
+                member = files["wheels/" + name]
+                with reader(member) as stream:
+                    return _size(member), digest(stream)
+
+            names = (k[7:] for k in files if re.fullmatch(r"wheels/[^/]+\.whl", k))
+            _verify_wheels(report, clean, tags, names, read)
+    if source_name == "wheelhouse":
+        _verify_directory(fs, fs.Path(dep["wheel_dir"]), report, clean, tags, False)
+    elif source_name == "pypi":
+        folder = _cache(a, root, env, clean)
+        if fs.info(folder):
+            report["downloadBytes"] = 0
+            _verify_directory(fs, folder, report, clean, tags, True)
+    return report, tags
 
 
 def diff(old, new):
@@ -166,11 +417,7 @@ def upload(a, fs, folder, package):
     with python_archive(a, package) as (files, reader):
         fs.capacity(
             folder,
-            sum(
-                i.file_size if hasattr(i, "file_size") else i.size
-                for i in files.values()
-            )
-            + 64 * 1024**2,
+            sum(_size(i) for i in files.values()) + ENV_RESERVE,
         )
         for name, member in files.items():
             parent = folder
@@ -186,7 +433,7 @@ def upload(a, fs, folder, package):
                     digest.update(block)
                     dst.write(block)
                     size += len(block)
-            expected = member.file_size if hasattr(member, "file_size") else member.size
+            expected = _size(member)
             if size != expected or fs.sha(folder / name) != digest.hexdigest():
                 raise ValueError("源码上传不完整，请检查网络和磁盘")
 
@@ -205,7 +452,69 @@ def inventory(a, fs, venv):
         raise ValueError("虚拟环境安装清单无效、重复或超过上限") from None
 
 
-def _pip(fs, python, args, message):
+def _diagnose(report, output, default):
+    """Use output only to select a fixed issue and a name already in the lock."""
+    text = output.lower()
+    markers = (
+        ("disk", ("no space left", "errno 28", "disk quota exceeded")),
+        ("hash", ("do not match the hashes", "hash mismatch", "expected sha256")),
+        (
+            "source",
+            (
+                "newconnectionerror",
+                "connection error",
+                "connection broken",
+                "retrying",
+                "sslerror",
+                "certificate verify failed",
+                "could not fetch url",
+                "read timed out",
+                "network is unreachable",
+                "connection refused",
+                "401 client error",
+                "403 client error",
+            ),
+        ),
+        (
+            "platform",
+            (
+                "is not a supported wheel",
+                "platform mismatch",
+                "requires a different python",
+                "unsupported wheel",
+                "requires-python",
+            ),
+        ),
+        ("missing", ("could not find a version", "no matching distribution")),
+    )
+    code = next(
+        (code for code, patterns in markers if any(word in text for word in patterns)),
+        default,
+    )
+    package = ""
+    if code in {"missing", "hash", "platform", "install", "check"}:
+        names = {row["name"] for row in report["packages"]}
+        for token in re.findall(r"[a-z0-9][a-z0-9_.-]*", text):
+            name = canonicalize_name(token.strip("."))
+            if name in names:
+                package = name
+                break
+        if not package and len(names) == 1:
+            package = next(iter(names))
+        for row in report["packages"]:
+            if row["name"] == package:
+                if code == "hash":
+                    row["verified"] = False
+                elif code in {"missing", "platform"}:
+                    row["compatibility"] = (
+                        "missing" if code == "missing" else "incompatible"
+                    )
+                if default == "install":
+                    row["installed"] = False
+    return DependencyError(report, code, package)
+
+
+def _pip(fs, python, args, report, default):
     # No global/user configuration, version lookup, proxy or inherited index.
     cmd = [
         "env",
@@ -221,11 +530,15 @@ def _pip(fs, python, args, message):
         "--no-cache-dir",
         "--disable-pip-version-check",
         "--no-input",
+        "--quiet",
         *args,
     ]
-    code, _ = fs.command(cmd, timeout=600)
+    try:
+        code, output = fs.command(cmd, timeout=600, limit=65536)
+    except TimeoutError:
+        raise DependencyError(report, default) from None
     if code:
-        raise ValueError(message + f"（pip 返回 {code}）")
+        raise _diagnose(report, output, default)
 
 
 def _directory(fs, path):
@@ -235,17 +548,17 @@ def _directory(fs, path):
         raise ValueError("依赖缓存位置必须是独立目录")
 
 
-def install(a, fs, directory, env, packages, clean, note):
+def install(a, fs, directory, env, packages, clean, note, report, tags):
     dep = a["delivery"]["dependencies"]
     venv = directory / ".venv"
     note("创建独立的候选环境 " + directory.name + "/.venv")
     flags = [] if packages else ["--without-pip"]
-    code, _ = fs.command(
+    code, output = fs.command(
         [a["delivery"]["python"], "-I", "-B", "-m", "venv", "--copies", *flags, venv],
         timeout=180,
     )
     if code:
-        raise ValueError("创建虚拟环境失败，请确认解释器、venv 模块和磁盘空间")
+        raise _diagnose(report, output, "pip" if "ensurepip" in output else "venv")
     if not packages:
         note("标准库模式，未下载第三方依赖")
         return {}
@@ -256,19 +569,20 @@ def install(a, fs, directory, env, packages, clean, note):
     # Resolve only the submitted complete set. A wheel may declare direct URL
     # dependencies, so even offline installs must never recursively fetch them.
     # pip check below verifies that the resulting environment is self-consistent.
-    args = ["--no-deps", "--require-hashes", "--only-binary=:all:", "-r", lock]
+    args = ["--no-deps", "--require-hashes", "--only-binary=:all:", "-r"]
     wheels = directory / "app" / "wheels"
+    cached = False
+    chosen = None
     if dep["source"] == "pypi":
         root = directory.parent.parent
         _directory(fs, root / "cache")
         cache = root / "cache" / "wheels"
         _directory(fs, cache)
         index = a.get("_index") or "https://pypi.org/simple"
-        identity = json.dumps([dep["source"], index, env], sort_keys=True).encode()
-        wheels = cache / hashlib.sha256(identity + clean).hexdigest()
+        wheels = _cache(a, root, env, clean)
         if fs.info(wheels):
-            if not stat.S_ISDIR(fs.canonical(wheels).st_mode):
-                raise ValueError("依赖缓存目录无效")
+            cached = True
+            report["downloadBytes"] = 0
             note("命中同平台、解释器与锁清单的 wheel 缓存，安装时再次校验哈希")
         else:
             temp = cache / (".pending-" + directory.name)
@@ -284,9 +598,13 @@ def install(a, fs, directory, env, packages, clean, note):
                     "--index-url",
                     index,
                     *args,
+                    lock,
                 ],
-                "无法获取已锁定的 wheel，请检查版本、哈希、网络和平台",
+                report,
+                "source",
             )
+            chosen = _verify_directory(fs, temp, report, clean, tags, False)
+            report["downloadBytes"] = sum(row["bytes"] for row in report["packages"])
             fs.move(temp, wheels)
     elif dep["source"] == "wheelhouse":
         wheels = fs.Path(dep["wheel_dir"])
@@ -295,20 +613,40 @@ def install(a, fs, directory, env, packages, clean, note):
         note("从目标上已登记的只读 wheel 目录核验并安装")
     else:
         note("仅使用源码包内的 wheels/ 离线安装，不访问网络")
-    _pip(
-        fs,
-        python,
-        ["install", "--no-index", "--no-compile", "--find-links", wheels, *args],
-        "离线安装失败，请核对 wheel、哈希和全部传递依赖",
-    )
-    _pip(fs, python, ["check"], "pip check 未通过")
+    if chosen is None:
+        chosen = _verify_directory(fs, wheels, report, clean, tags, cached)
+    # Pin the exact verified files, so pip can't choose another build from
+    # the same directory. Only local absolute paths generated here are used.
+    selected = directory / "wheels.install.txt"
+    with fs.create(selected) as stream:
+        for name, (filename, sha) in chosen.items():
+            uri = "file://" + quote(str(wheels / filename))
+            stream.write(f"{name} @ {uri} --hash=sha256:{sha}\n".encode())
+    note(f"已逐包核验 {len(chosen)} 个 wheel，开始离线安装")
+    started = time.monotonic()
+    try:
+        _pip(
+            fs,
+            python,
+            ["install", "--no-index", "--no-compile", *args, selected],
+            report,
+            "install",
+        )
+    finally:
+        report["installElapsedMs"] = round((time.monotonic() - started) * 1000, 2)
     actual = inventory(a, fs, venv)
+    for row in report["packages"]:
+        row["installed"] = actual.get(row["name"]) == row["version"]
+    _pip(fs, python, ["check"], report, "check")
     expected = {
         k: v
         for k, v in actual.items()
         if k in packages or k not in ("pip", "setuptools", "wheel")
     }
     if expected != packages:
-        raise ValueError("实际安装包与锁清单不一致")
+        bad = next(
+            (row["name"] for row in report["packages"] if not row["installed"]), ""
+        )
+        raise DependencyError(report, "install", bad)
     note(f"pip check 通过，已确认 {len(packages)} 个锁定依赖")
     return {k: v for k, v in actual.items() if k not in packages}

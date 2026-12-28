@@ -7,6 +7,8 @@ import {
   esc,
   ic,
   field,
+  modal,
+  formValue,
   select,
   input,
   toggle,
@@ -162,7 +164,7 @@ export function permissions(a) {
     (reasons.length ? note(esc(reasons.join('。')) + '。可以先保存草稿。', 'warn') : '') +
     (a.mode === 'docker'
       ? note('单独容器支持日志、监控与授权启停。按镜像发布请选 Docker Compose。')
-      : toggle('w.publish', a.publish, '允许发布', '可先关闭发布，单独接入日志和监控。'))
+      : toggle('w.publish', a.publish, '允许发布', '关闭后跳过制品配置。若也无需配置服务，可选上方「仅日志与监控」。'))
   );
 }
 export function managedRuntime(a) {
@@ -183,10 +185,10 @@ export function managedRuntime(a) {
     const modes =
       h.os === 'Linux' && (h.transport === 'ssh' || S.systemd)
         ? [
-            ['systemd', 'systemd 服务'],
-            ['shell', 'Shell 脚本'],
+            ['systemd', '系统级 systemd 服务'],
+            ['shell', '固定 Shell 脚本'],
           ]
-        : [['shell', 'Shell 脚本']];
+        : [['shell', '固定 Shell 脚本']];
     return `<div class="fields">
       ${field('进程管理', select('runtime.kind', modes, r.kind))}
       ${
@@ -214,7 +216,10 @@ export function managedRuntime(a) {
       r.kind === 'systemd'
         ? toggle('w.sudo', a.sudo, '通过 sudo -n 控制指定单元', '仅用于已授权该单元的非交互账号。')
         : ''
-    }${control}${note('先用旧版本完成一次接管。检查配置不会创建目录、安装依赖或改写已有服务。')}`;
+    }
+    ${h.os === 'Linux' ? note('当前账号的用户级 systemd 服务请使用固定脚本。' +
+      B('userScripts', '审阅兼容脚本模板', 'link', 'terminal')) : ''}
+    ${control}${note('先用旧版本完成一次接管。检查配置不会创建目录、安装依赖或改写已有服务。')}`;
   }
   return `<div class="fields">
     ${F('runtime', 'project', '项目名 *', '与现有 Compose 项目名保持一致。')}
@@ -350,7 +355,6 @@ export function managedError(a, stage) {
     } else if (!d.repository.trim() || !d.platform.trim())
       return '请填写允许的镜像仓库和目标平台。';
   }
-  if (stage === 4 && a.publish && Number(a.timeout) < 5) return 'HTTP 校验超时至少为 5 秒。';
   if (stage === 4 && a.publish && a.probe !== 'http')
     return '发布需要 HTTP 就绪检查，单独的 TCP 端口不能证明应用可用。';
 }
@@ -403,6 +407,7 @@ export function managedValue(a, group, key, v) {
   obj[key] = v;
   if (group === 'runtime' && key === 'kind') {
     const defaults = managedDefaults(a.id, a.mode, a.host).runtime;
+    a.sudo = false;
     obj.unit ||= defaults.unit;
     obj.scripts ||= defaults.scripts;
     render();
@@ -413,4 +418,53 @@ export function managedValue(a, group, key, v) {
     render();
   }
   if ($('#discovery')) $('#discovery').innerHTML = services(a);
+}
+
+// v1/v2 bind to a script directory only. A reviewed template never installs or runs anything.
+export function userScripts(a) {
+  const name = a.id + '.service';
+  modal(
+    '当前账号的用户服务 · 兼容脚本',
+    note('请先检测用户总线、单元归属和退出后常驻条件。这里只生成供审阅的文本，不写入目标主机，不开启常驻。') +
+    field('用户服务单元', input('userUnit', name, 'orders.service', 'maxlength="128"'),
+      '请核对当前操作账号 ' + esc(a.account) + ' 下已存在的服务单元。') +
+    '<div id="userFiles"></div>' +
+    note('核对后将三个独立的可执行文件放在版本目录外，在向导中选择「固定 Shell 脚本」并填写目录。仅凭同名单元无法判断服务归属。'),
+    B('close', '关闭'), null, true
+  );
+  userScriptPreview();
+}
+export function userScriptPreview() {
+  const name = formValue('userUnit');
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.@-]*\.service$/.test(name)) {
+    $('#userFiles').innerHTML = note('请填写完整的 .service 单元名。', 'warn');
+    return;
+  }
+  const common = `#!/bin/sh
+set -eu
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+[ -S "$XDG_RUNTIME_DIR/bus" ] || exit 1
+unit='${name}'
+`;
+  const status = `show() { systemctl --user show --value -p "$1" -- "$unit"; }
+[ "$(show LoadState)" = loaded ] || exit 1
+state=$(show ActiveState)
+pid=$(show MainPID)
+case "$state:$pid" in
+  inactive:0|failed:0) exit 3 ;;
+  active:*) ;;
+  *) exit 1 ;;
+esac
+[ "$pid" -gt 1 ] || exit 1
+cwd=$(readlink -e "/proc/$pid/cwd")
+[ "$(basename "$cwd")" = app ] || exit 1
+release=$(basename "$(dirname "$cwd")")
+case "$release" in r-*) ;; *) exit 1 ;; esac
+printf 'PID %s %s\\n' "$pid" "$release"
+`;
+  $('#userFiles').innerHTML = ['start', 'stop', 'status'].map((action) => {
+    const code = common + (action === 'status' ? status : 'exec systemctl --user ' + action + ' -- "$unit"\n');
+    return `<details class="diff" open><summary>${action}</summary><pre>${esc(code)}</pre></details>`;
+  }).join('');
 }

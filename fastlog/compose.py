@@ -808,6 +808,14 @@ def switch(a, h, old, new, key, note, verify):
                     p.write(body, live["raw"])
                     _up(p, live, live["raw"], old, note, verify)
                 except Exception as exc:
+                    note(
+                        "恢复未通过 · "
+                        + (
+                            str(exc)
+                            if isinstance(exc, (ValueError, RuntimeError))
+                            else type(exc).__name__
+                        )
+                    )
                     raise DeployError(
                         "无法确认变更范围或恢复失败，请核实项目、容器和镜像", "manual"
                     ) from exc

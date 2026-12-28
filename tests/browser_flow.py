@@ -138,7 +138,8 @@ def configure(page: Page, target: Path, source: str) -> None:
     field(page, "w.id").fill(APP)
     button(page, "mode:site").click()
     field(page, "w.env").select_option("生产")
-    expect(field(page, "w.publish")).to_be_checked()
+    expect(field(page, "w.publish")).not_to_be_checked()
+    field(page, "w.publish").locator("..").click()
 
     button(page, "next").click()
     expect(button(page, "step:2")).to_have_class("now")

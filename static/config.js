@@ -45,6 +45,7 @@ import {
   render,
   go,
 } from './common.js';
+import { evidenceAction, evidenceValue, policyCard, policyText, minimumTimeout } from './evidence.js';
 import {
   allowedHost,
   managedDefaults,
@@ -58,6 +59,8 @@ import {
   discover,
   bindService,
   managedValue,
+  userScripts,
+  userScriptPreview,
 } from './delivery.js';
 
 function suggested(id, mode, host, ext = 'zip') {
@@ -96,7 +99,7 @@ function model() {
     env: '测试',
     account: h.accounts[0],
     ...suggested('', mode, h.id),
-    publish: mode !== 'none',
+    publish: false,
     control: false,
     matched: 'wild',
     ext: 'zip',
@@ -296,7 +299,7 @@ function wizBody(a) {
          'w.publish',
          a.publish,
          '启用此应用的发布功能',
-         '关闭后跳过制品配置，仍可单独配置已有服务。'
+         '关闭后跳过制品配置。若也无需配置服务，可选上方「仅日志与监控」。'
        )
  }`;
     case 2:
@@ -357,6 +360,9 @@ function wizBody(a) {
            )}</div>`
          : '')
      : ''
+ }
+ ${
+   toggle('w.publish', a.publish, '允许发布', '切换服务管理方式后需要重新授权。')
  }
  ${
    a.mode === 'systemd'
@@ -479,7 +485,7 @@ function wizBody(a) {
      : block(
          '应用检查',
          (staged(a) && a.publish
-           ? note('切换后需 HTTP 就绪检查连续通过 3 次。请使用控制台能直连且只指向这一实例的地址。')
+           ? note('实例策略要求 HTTP ' + policyText() + '。本应用超时须至少 ' + minimumTimeout() + ' 秒。请使用控制台能直连且只指向这一实例的地址。')
            : '') +
            `<div class="fields">${L(
              '探测方式',
@@ -526,8 +532,13 @@ function wizBody(a) {
             ? (a.matched === 'wild' ? a.pattern + ' → ' : '') + a.filename
             : '不启用发布',
         ],
+        ['业务发布', a.publish ? (S.feature ? '已授权' : '已授权，全局关闭') : '未授权'],
+        ['独立启停', a.control ? (S.manual ? '已授权' : '已授权，全局关闭') : '未授权'],
         ['日志来源', a.logs.length + ' 个'],
         ['应用检查', probeText(a)],
+        ...(staged(a) && a.publish
+          ? [['实例策略', policyText()], ['应用超时', a.timeout + ' 秒']]
+          : []),
         ['失败处理', a.publish ? recovery(a) : '不涉及发布'],
       ])}
  <div class="sep"></div><div class="between"><h3>只读检查</h3>${B(
@@ -581,10 +592,11 @@ function wizAside(a) {
           : a.filename
         : '已关闭',
     ],
+    ['独立启停', a.control ? '已授权' : '未授权'],
     ['应用探测', probeText(a)],
   ])}
  <div class="sep"></div><p class="footnote">${ic('shield', 16)}${
-    a.publish ? recovery(a) : '仅接入日志和监控'
+    a.publish ? recovery(a) : a.control ? '允许独立启停，禁止发布' : '仅接入日志和监控'
   }</p>`;
 }
 export function wizard() {
@@ -697,6 +709,8 @@ function validate(a, n) {
       return '请填写有效的相对路径，保留项不能重复或重叠。';
   }
   if (n === 4) {
+    if (staged(a) && a.publish && +a.timeout < minimumTimeout())
+      return '按当前实例策略，应用超时至少需要 ' + minimumTimeout() + ' 秒。';
     if (
       (a.probe !== 'none' || a.version) &&
       (!/^\d+$/.test(a.port) ||
@@ -790,19 +804,19 @@ function modeTo(m, h) {
     }
     if (a.mode === 'none' || m === 'none') {
       a.probe = m === 'none' ? 'none' : 'http';
-      a.publish = m !== 'none';
     }
-    if (m === 'site') a.publish = true;
     if (sourceHost(h).os === 'Docker') a.monitor = false;
     delete a.delivery;
     delete a.runtime;
     if (managed({ mode: m }) || managed(a)) {
       a.probe = m === 'docker' || m === 'none' ? 'none' : 'http';
-      a.publish = !['docker', 'none'].includes(m);
     }
-    Object.assign(a, suggested(a.id, m, h, a.ext), {
+    Object.assign(a, suggested(a.id, m, h), {
+      matched: 'wild',
+      ext: 'zip',
       host: h,
       mode: m,
+      publish: false,
       control: false,
       first: false,
       keep: [],
@@ -822,7 +836,12 @@ function modeTo(m, h) {
   if (
     a.editing ||
     a.keep.length ||
+    a.publish ||
     a.control ||
+    a.sudo ||
+    a.ext !== 'zip' ||
+    a.matched !== 'wild' ||
+    a.rootMode !== 'auto' ||
     a.first ||
     a.scripts ||
     a.version ||
@@ -833,7 +852,7 @@ function modeTo(m, h) {
     return confirmBox(
       '切换目标或管理方式',
       note(
-        '将重置部署路径、服务与脚本、制品规则、保留项和应用探测路径。' +
+        '将关闭发布和独立启停，清空提权授权、部署路径、服务与脚本、制品规则、保留项和探测路径，按新类型填入建议值。取消后保留原配置。' +
           (newHost ? '同时重置操作账号和日志关联。' : ''),
         'warn'
       ),
@@ -935,6 +954,8 @@ function syncWiz() {
 export function configValue(k, v, el) {
   const [group, key, sub] = k.split('.'),
     a = S.w;
+  if (evidenceValue(k, v) !== false) return;
+  if (k === 'userUnit') return userScriptPreview();
   if (k === 'cross') {
     S.cross = v;
     return render();
@@ -975,10 +996,6 @@ export function configValue(k, v, el) {
     } else a[key] = v;
     if (key === 'publish' && v && staged(a)) a.probe = 'http';
     if (key === 'scripts' && !v) a.control = false;
-    if (key === 'publish' && !v && a.mode === 'site') {
-      a.publish = true;
-      return modeTo('none', a.host);
-    }
     if (['matched', 'ext', 'rootMode', 'scripts', 'probe'].includes(key)) return render();
     return syncWiz();
   }
@@ -1064,11 +1081,14 @@ export async function configAction(k, id, param) {
         mode: id,
         host: h.id,
         account: h.accounts[0],
-        publish: true,
+        publish: false,
+        control: false,
         probe: 'http',
         monitor: true,
       });
     }
+    case 'userScripts':
+      return userScripts(a);
     case 'discover':
       return discover(a);
     case 'bindService':
@@ -1081,7 +1101,14 @@ export async function configAction(k, id, param) {
       return startWizard({ ...S.apps.find((x) => x.id === id), editing: true });
     case 'copy': {
       const item = S.apps.find((x) => x.id === id);
-      return startWizard({ ...appData(item), name: item.name + ' 副本', id: '' });
+      return startWizard({
+        ...appData(item),
+        name: item.name + ' 副本',
+        id: '',
+        publish: false,
+        control: false,
+        sudo: false,
+      });
     }
     case 'extra':
       return extraApps(id);
@@ -1193,7 +1220,10 @@ export async function configAction(k, id, param) {
     }
     case 'restore': {
       const snap = S.audit[+id].snap;
-      const item = { ...snap, editing: S.apps.some((x) => x.id === snap.id), _stage: 1 };
+      const original = S.apps.find((x) => x.id === snap.id);
+      const item = { ...snap, editing: !!original, _stage: 1 };
+      if (!original || original.mode !== item.mode || original.host !== item.host)
+        item.publish = item.control = item.sudo = false;
       return confirmBox(
         '恢复应用配置为草稿',
         rows([
@@ -1221,7 +1251,7 @@ export async function configAction(k, id, param) {
     case 'cleanup':
       return cleanup();
     default:
-      return false;
+      return evidenceAction(k, id);
   }
 }
 
@@ -1267,7 +1297,7 @@ export function configuration() {
                       ' · ' +
                       x.encoding
               )}</small></div></div><div class="tools">${
-                h ? '' : B('log:' + x.id, '查看日志', 'link', 'logs')
+                h ? B('diagnostics:' + x.id, '检测环境', 'link', 'pulse') : B('log:' + x.id, '查看日志', 'link', 'logs')
               }${
                 x.transport === 'local'
                   ? badge('运行位置', 'green')
@@ -1313,6 +1343,7 @@ export function configuration() {
         '按应用配置持续采样，发布时独立执行新的探测。',
         B('nav:monitor', '查看监控', '', 'pulse') + save
       ) +
+      policyCard() +
       `<section class="card pad">${toggle(
         'admin.monitor',
         d.monitor,
@@ -1324,7 +1355,7 @@ export function configuration() {
             `<div class="historyRow">${appName(a)}<div class="tools">${badge(
               a.monitor ? probeText(a) : '未开启',
               a.monitor ? 'green' : ''
-            )}${B('edit:' + a.id, '配置', 'link')}</div></div>`
+            )}${staged(a) && a.publish ? badge('发布超时 ' + a.timeout + ' 秒') : ''}${B('edit:' + a.id, '配置', 'link')}</div></div>`
         )
         .join('')}</section>`
     );
@@ -1377,6 +1408,7 @@ export function configuration() {
      : ''
  }
  ${note('修改监听地址或端口后需重启 FastLog。保存保留期限不会触发清理。')}
+ ${B('storage', '资源占用', '', 'folder')}
  ${
    S.feature
      ? B('cleanup', '按已生效的规则预览清理', '', 'trash')
