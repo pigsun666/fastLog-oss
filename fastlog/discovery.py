@@ -120,7 +120,7 @@ def _entries(fs, folder, fd):
                 yield item.name, item.stat(follow_symlinks=False).st_mode
 
 
-def _sample(fs, folder, fd, name):
+def _sample(fs, folder, fd, name, *, limit=SAMPLE_BYTES):
     # Never import project modules or evaluate a launch script.
     if fs.remote:
         path = folder / name
@@ -130,13 +130,14 @@ def _sample(fs, folder, fd, name):
         with fs.ftp.open(str(path), "rb", bufsize=0) as stream:
             if not stat.S_ISREG(stream.stat().st_mode):
                 raise ValueError("文件已变更")
-            return stream.read(SAMPLE_BYTES)
+            return stream.read(limit)
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     file = os.open(name, flags, dir_fd=fd)
     try:
         if not stat.S_ISREG(os.fstat(file).st_mode):
             raise ValueError("文件已变更")
-        return os.read(file, SAMPLE_BYTES)
+        with os.fdopen(file, "rb", closefd=False) as stream:
+            return stream.read(limit)
     finally:
         os.close(file)
 

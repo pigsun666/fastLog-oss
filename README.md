@@ -2,7 +2,7 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.5.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.6.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
 
 ## 第一次接入
 
@@ -18,6 +18,12 @@
 只有部署需要选择项目类型。填网址只会添加监控，不会创建应用。保存部署设置后可以跳过日志和监控，以后在「我的应用」右侧点「…」再关联。发布时的验证独立执行。
 
 第一次使用可打开[接入指引](static/guide.html)或[使用说明](docs/QUICK_START.md)。在表单旁打开指引，会保留已填内容。
+
+## 查看 Caddy 域名
+
+管理员打开 **配置中心 → 服务器与账号 → 查看 Caddy 域名**，点「看示例」就能看到每个域名和访问路径转到哪个服务，哪些网页直接从目录提供。也可以选一份配置副本，或指定服务器上的一个文件。[示例文件](examples/caddy/Caddyfile) · [操作步骤](docs/QUICK_START.md#查看-caddy-域名)
+
+只读文件，不访问网站、不修改 Caddy，也不创建应用或监控。页面列出可能对应的应用和判断理由。是否正在使用这份配置仍需人工核对。
 
 ## 从 GitHub 手动发布
 

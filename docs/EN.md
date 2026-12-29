@@ -1,4 +1,4 @@
-# FastLog OSS · 0.5.0 local preview
+# FastLog OSS · 0.6.0 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -21,6 +21,12 @@ On Windows, use `py -3.12 -m venv .venv`, `.venv\Scripts\python.exe` and `script
 
 See the [installation guide](INSTALL.md), [release rehearsal](TESTING.md) and [operations guide](OPERATIONS.md).
 
+
+## Inspect Caddy routes
+
+As an administrator, open **配置中心 → 服务器与账号 → 查看 Caddy 域名** and select **看示例** for a fictional example. Select a sanitized [Caddyfile](../examples/caddy/Caddyfile) or [Caddy JSON](../examples/caddy/caddy.json) copy to send it to your FastLog console for one inspection. Alternatively, specify one regular file by absolute path on a supported host. Both options accept up to 256 KiB of UTF-8 text and 256 route entries.
+
+The view lists hosts, paths, upstreams, static directories and possible app matches on the selected server. Check the matches manually, especially for shared ports and Compose service names. FastLog does not follow imports, resolve variables, probe sites, call the Caddy API, save a copy or modify services. The file may differ from the live configuration.
 
 ## Manual GitHub imports
 

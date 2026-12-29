@@ -48,6 +48,7 @@ jobs:
           python tests/monitor_browser.py
           python tests/browser_flow.py
           python tests/github_browser.py
+          python tests/caddy_browser.py
           python tests/diagnostics_browser.py
           python tests/python_browser.py
       - name: Local Compose delivery and browser

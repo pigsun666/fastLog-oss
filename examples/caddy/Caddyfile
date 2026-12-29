@@ -1,0 +1,21 @@
+# 只用于演示，不要覆盖线上 Caddyfile
+orders.example.com {
+	reverse_proxy 127.0.0.1:8000
+}
+
+shop.example.com, www.example.com {
+	handle_path /api/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		root * /srv/shop/dist
+		file_server
+	}
+}
+
+reports.example.com {
+	@orders path /orders/* /summary/*
+	reverse_proxy @orders {
+		to 127.0.0.1:8200 127.0.0.1:8201
+	}
+}

@@ -1315,6 +1315,7 @@ export function configuration() {
         h
           ? '运行位置为 ' + localLabel() + '，其他 Linux 主机通过 SSH 连接。'
           : '独立添加日志来源，无需开启业务发布。',
+        (h && S.caddyView ? B('caddy', '查看 Caddy 域名', '', 'branch') : '') +
         B(h ? 'addHost' : 'qGoal:logs', h ? '添加服务器' : '接入日志', 'primary', 'plus')
       ) +
       `<section class="card pad">${
