@@ -16,6 +16,7 @@ from . import (
     delivery,
     diagnostics,
     discovery,
+    github,
     logs,
     monitor,
     policy,
@@ -66,6 +67,7 @@ def create_app(home=None, *, sample=False):
     app.state.sessions = sessions
     app.state.adoption = adoption
     app.include_router(adoption.router(sessions))
+    app.include_router(github.router(queue, sessions))
     admin = Depends(sessions.admin_only)
     user = Depends(sessions.user)
 
@@ -153,6 +155,7 @@ def create_app(home=None, *, sample=False):
                 if a["mode"] in ("python", "compose"):
                     queue.stages.summary(a, lookup(data["hosts"], a["host"]))
             if role == "admin":
+                data["githubImport"] = True
                 adoption.state(data)
                 if demo := getattr(app.state, "demo", None):
                     data["demo"] = demo

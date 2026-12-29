@@ -336,6 +336,7 @@ class Releases:
             expires=expires,
             target=engine.target(a),
             version=pkg["version"],
+            github=pkg.get("github"),
             checks=detail,
             warnings=warnings,
             first=checks["first_actual"],
@@ -425,6 +426,8 @@ class Releases:
             sourceTask=plan.get("backup") or "",
             entry=plan.get("entry", ""),
         )
+        if pkg.get("github"):
+            t["github"] = pkg["github"]
         if plan.get("action"):
             t.update(
                 binding=binding(a, h),

@@ -386,7 +386,8 @@ function wizBody(a) {
     case 3:
       return `${
         site
-          ? L('归档格式 *', 'ext', [
+          ? (S.githubImport ? note('发布时可选择本地文件或 GitHub 公开仓库。网页需已有 index.html，FastLog 不会帮你打包前端工程。') : '') +
+            L('归档格式 *', 'ext', [
               ['zip', 'ZIP'],
               ['tar.gz', 'TAR.GZ'],
             ])

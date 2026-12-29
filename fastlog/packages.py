@@ -119,7 +119,7 @@ class Packages:
             raise ValueError("制品存储路径不合法")
         return path
 
-    def upload(self, a, file, limit, actor):
+    def upload(self, a, file, limit, actor, *, github=None):
         name = file.filename or ""
         check_name(a, name)
         if file.size and file.size > limit:
@@ -169,6 +169,8 @@ class Packages:
                 published=False,
                 actor=actor,
             )
+            if github:
+                record.update(github=github, version=github["sha"][:12])
             write_json(folder / "meta.json", record)
             return record
         except Exception:

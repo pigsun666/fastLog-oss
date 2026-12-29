@@ -30,6 +30,7 @@ const paths = {
   cube: 'm12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5',
   copy: 'M8 8h12v13H8zM4 16V3h12',
   edit: 'm4 16 13-13 4 4L8 20l-5 1zm10-10 4 4',
+  branch: 'M6 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0 0v8m0 6a3 3 0 1 0 0-6 3 3 0 0 0 0 6m12-12a3 3 0 1 0 0-6 3 3 0 0 0 0 6m0 0c0 6-8 2-11 7',
   upload: 'M3 15v5h18v-5M12 3v13M6 9l6-6 6 6',
   play: 'M6 4l14 8-14 8z',
   save: 'M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-8h9v8',

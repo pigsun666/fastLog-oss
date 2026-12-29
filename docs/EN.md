@@ -1,4 +1,4 @@
-# FastLog OSS · 0.4.1 local preview
+# FastLog OSS · 0.5.0 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -21,6 +21,12 @@ On Windows, use `py -3.12 -m venv .venv`, `.venv\Scripts\python.exe` and `script
 
 See the [installation guide](INSTALL.md), [release rehearsal](TESTING.md) and [operations guide](OPERATIONS.md).
 
+
+## Manual GitHub imports
+
+In the release console, choose a public GitHub repository, branch, tag or full commit ID for a Python app or a prebuilt static site. Review the pinned commit and optionally select a subdirectory. The server downloads the entire archive before selecting files. Both download and package size are limited to the smaller of 128 MiB and the configured package limit. Selected files can expand to 512 MiB. No credentials, builds, webhooks or automatic releases are involved.
+
+The pending package still needs preview and confirmation. Enter the actual Python application version when a version endpoint is configured. The release history retains the repository, selected path and commit. Java and Compose continue to use JARs and images.
 
 ## Python and Compose
 

@@ -3194,3 +3194,28 @@ pre.context {
   margin-left: 4px;
 }
 .joinGuide:hover { color: var(--deep); }
+
+/* Public repository selection uses the same dialog as release review. */
+.ghSource {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.ghSource .field, .ghSource .notice, .ghSource .kv { margin: 0; }
+.ghOptions {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 14px;
+}
+#ghRef, .ghOptions > * { min-width: 0; }
+#ghRef select { text-overflow: ellipsis; }
+#ghList { margin-top: 5px; padding: 2px 0; }
+.ghStatus:not(:empty) { color: var(--deep); margin-top: 12px; }
+.ghLine { color: var(--g); overflow-wrap: anywhere; }
+.ghLine code { font-family: var(--mono); }
+@media (max-width: 480px) {
+  .ghOptions { grid-template-columns: minmax(0, 1fr); }
+}

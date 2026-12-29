@@ -2,7 +2,7 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.4.1 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.5.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
 
 ## 第一次接入
 
@@ -18,6 +18,12 @@
 只有部署需要选择项目类型。填网址只会添加监控，不会创建应用。保存部署设置后可以跳过日志和监控，以后在「我的应用」右侧点「…」再关联。发布时的验证独立执行。
 
 第一次使用可打开[接入指引](static/guide.html)或[使用说明](docs/QUICK_START.md)。在表单旁打开指引，会保留已填内容。
+
+## 从 GitHub 手动发布
+
+已配置发布权限的 Python 应用和静态网页，在 **发布控制台 → 从 GitHub 选择** 填写公开仓库地址，选分支、标签或完整提交编号。核对后加入待发布列表，预检和上线仍需另外确认。只会下载文件，不会自动构建、跟随分支更新或定时发布。Java 继续上传 JAR，Compose 继续选择镜像。
+
+[按步骤选版本和文件夹](docs/QUICK_START.md#从-github-选择版本) · [下载上限、记录与恢复](docs/OPERATIONS.md#github-公开仓库)
 
 ## 查看已有项目
 

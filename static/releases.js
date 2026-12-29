@@ -52,6 +52,8 @@ import { dependencyReport, elapsed } from './evidence.js';
 import { progress, expectedVersion, stagedPicker, review, resultActions } from './rollout.js';
 import { missingDocker, publishAccess } from './permissions.js';
 
+import { githubLine, githubRows, importing, openGithub } from './github.js';
+
 const packages = (a) => S.pkgs[a.id] || [],
   chosen = (a) => packages(a).find((x) => x.id === S.pkg);
 function releaseRail() {
@@ -289,7 +291,10 @@ function pickView(a) {
     '',
     '',
     S.uploading ? 'disabled' : disabled
-  )}</div></div>
+  )}${S.githubImport && ['site', 'python'].includes(a.mode)
+    ? B('github', importing.has(a.id) ? 'GitHub 导入中…' : '从 GitHub 选择', 'soft', 'branch',
+      S.uploading || importing.has(a.id) ? 'disabled' : disabled)
+    : ''}</div></div>
  <div class="pkgTabs">${['pending', 'published']
    .map((k, i) =>
      B(
@@ -309,7 +314,7 @@ function pickView(a) {
            p === x ? 'chosen' : ''
          }"><input type="radio" name="pkg" data-key="pkg" value="${esc(x.id)}" ${
            p === x ? 'checked' : ''
-         }>${ic('cube', 20)}<span><b>${esc(x.name)}</b><small>${esc(x.stamp)} · ${size(
+         }>${ic('cube', 20)}<span><b>${esc(x.name)}</b>${githubLine(x.github)}<small>${esc(x.stamp)} · ${size(
            x.size
          )} · SHA-256 ${esc(x.sha)}</small></span>${badge(
            x.published ? '可重新发布' : '待发布',
@@ -330,6 +335,8 @@ function pickView(a) {
      ? field('选择站点入口目录', select('entry', p.entries, S.entry))
      : ''
  }
+ ${p?.github && a.mode === 'site' && S.entry === '.' ?
+   note('将发布所选文件夹内的全部文件。请确认其中只有可以公开的网页资源。', 'warn') : ''}
  ${p && a.mode === 'python' ? expectedVersion(a) : ''}
  <div class="pickFoot"><span class="sub">${
    a.mode === 'python'
@@ -348,7 +355,7 @@ function pickView(a) {
 function choose(a, id) {
   S.pkg = id || '';
   const p = chosen(a);
-  if (a.mode === 'python') S.expectedVersion = p?.version || '';
+  if (a.mode === 'python') S.expectedVersion = p?.github ? '' : p?.version || '';
   S.entry = a.rootMode === 'fixed' ? a.entry : p?.entries?.[0] || '';
 }
 async function packageList(a) {
@@ -358,6 +365,13 @@ async function packageList(a) {
   }
   const r = await api(query('/api/packages', { app: a.id }));
   S.pkgs[a.id] = r.packages;
+}
+function selectPackage(a, p, background = false) {
+  S.pkgs[a.id] = [p, ...packages(a).filter((x) => x.id !== p.id)];
+  if (background) return;
+  S.releaseError = '';
+  S.subtab = p.published ? 'published' : 'pending';
+  choose(a, p.id);
 }
 export async function addPkg(file) {
   if (!file || S.page !== 'release' || S.view !== 'pick' || S.uploading) return;
@@ -374,10 +388,7 @@ export async function addPkg(file) {
   try {
     const p = await api('/api/packages', data);
     if (seq !== S.pageVersion) return;
-    S.pkgs[a.id] = [p, ...packages(a).filter((x) => x.id !== p.id)];
-    S.releaseError = '';
-    S.subtab = p.published ? 'published' : 'pending';
-    choose(a, p.id);
+    selectPackage(a, p);
     toast('制品已上传');
   } finally {
     S.uploading = false;
@@ -446,6 +457,7 @@ function planView(a) {
       ? [['备份来源', q.backup]]
       : [
           ['制品', p.name + ' · ' + size(p.size)],
+          ...githubRows(q.github),
           ['SHA-256', p.sha],
           ['存档名', a.filename],
         ]),
@@ -698,6 +710,7 @@ function taskResult(r) {
       ['主机', r.host],
       ['目标路径', r.target],
       ['制品', r.pkg || '—'],
+      ...githubRows(r.github),
       ...(staged(r) && !settled ? [['原版本', r.priorVersion || '未知']] : []),
       [r.action === 'prepare' ? '待发布版本' : staged(r) ? '目标版本' : '发布版本', r.version || '—'],
       ['实测版本', r.observedVersion || '未知'],
@@ -775,7 +788,7 @@ async function history() {
         (r) =>
           `<div class="historyRow"><div><b>${esc(r.name)} · ${actions[r.action]} · ${esc(
             r.pkg
-          )}</b><small>${esc(stamp(r.stamp))} · ${esc(r.host)} · ${esc(r.id)}</small></div>${B(
+          )}</b>${githubLine(r.github)}<small>${esc(stamp(r.stamp))} · ${esc(r.host)} · ${esc(r.id)}</small></div>${B(
             'detail:' + r.id,
             status(r) + ic('right', 14),
             'link'
@@ -928,6 +941,7 @@ export function releaseValue(k, v) {
   }
   if (k === 'entry') {
     S.entry = v;
+    if (chosen(current())?.github) render();
     return;
   }
   if (k.startsWith('plan.')) {
@@ -942,6 +956,11 @@ export async function releaseAction(k, id, param) {
   switch (k) {
     case 'cleanVersions':
       return cleanVersions(a);
+    case 'github':
+      if (!a || !['site', 'python'].includes(a.mode) || a.candidate || !allowed(a) || S.uploading)
+        throw new Error('请先核对应用权限和任务状态。');
+      return openGithub(a, packages(a).find((p) => p.github)?.github,
+        (pkg, background) => selectPackage(a, pkg, background));
     case 'localFile':
       $('#file').value = '';
       $('#file').accept =

@@ -53,7 +53,7 @@ def wait_ready(server: subprocess.Popen, port: int) -> None:
 
 
 @contextmanager
-def instance(tmp: Path):
+def instance(tmp: Path, *, server_script=None):
     with socket.socket() as sock:
         sock.bind((HOST, 0))
         port = sock.getsockname()[1]
@@ -80,7 +80,12 @@ def instance(tmp: Path):
             subprocess.run(
                 [*command, "init", "--sample"], check=True, timeout=30, **kwargs
             )
-            server = subprocess.Popen([*command, "serve"], **kwargs)
+            serve = (
+                [command[0], str(server_script), "--serve-fixture"]
+                if server_script
+                else [*command, "serve"]
+            )
+            server = subprocess.Popen(serve, **kwargs)
             try:
                 wait_ready(server, port)
                 yield f"http://{HOST}:{port}", token

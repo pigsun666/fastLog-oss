@@ -17,6 +17,7 @@ import {
   S,
 } from './common.js';
 
+import { githubRows } from './github.js';
 import { missingDocker } from './permissions.js';
 import { dependencyReport, policyText } from './evidence.js';
 
@@ -119,6 +120,7 @@ export function stagedPicker(a, pkg, disabled) {
       ${versions(a.current || S.remote[a.id]?.version, c.version)}
       ${rows([
         ['准备任务', c.id],
+        ...githubRows(c.github),
         ['新版文件摘要', c.sha],
         ['保留至', stamp(c.expires)],
       ])}
@@ -166,6 +168,7 @@ export function review(a, q) {
         ['应用', a.name + ' · ' + a.id],
         ['部署目标', sourceHost(a.host).name + ' / ' + a.account + ' / ' + actor(a)],
         ['目标路径', q.target],
+        ...githubRows(q.github),
         [py ? '源码摘要' : '镜像摘要', q.sha],
         ['执行范围', impact],
         ['实例策略', policyText(q.policy)],

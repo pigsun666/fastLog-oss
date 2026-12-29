@@ -257,7 +257,8 @@ export function managedDelivery(a) {
     '先在本机或 CI 构建镜像。切换时只重建已登记的单个无状态服务，不构建镜像、不更新其他服务。'
   )}`;
   const d = a.delivery.dependencies;
-  return `<div class="fields">
+  return `${S.githubImport ? note('发布时可上传源码包，或从 GitHub 公开仓库选一个版本。两种方式都要带上依赖清单。') : ''}
+  <div class="fields">
     ${F('delivery', 'project_dir', '包内项目目录 *', '以归档根目录为准。填写 . 表示根目录。')}
     ${F(
       'delivery',

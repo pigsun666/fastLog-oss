@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from browser_flow import ROOT, button, field, instance
+from github_browser import SHA, choose_github
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -36,7 +37,11 @@ def main():
         )
         path = re.search(r"解释器 (.+)", setup)[1]
         try:
-            with instance(base) as (origin, token), sync_playwright() as pw:
+            server = ROOT / "tests" / "github_browser.py"
+            with (
+                instance(base, server_script=server) as (origin, token),
+                sync_playwright() as pw,
+            ):
                 browser = pw.chromium.launch(headless=True)
                 page = browser.new_page(viewport={"width": 1380, "height": 940})
                 page.set_default_timeout(11000)
@@ -95,20 +100,28 @@ def main():
                     click("nav:release", "nav")
 
                 def choose(version):
-                    with page.expect_file_chooser() as chooser:
-                        click("localFile")
-                    chooser.value.set_files(
-                        target / "packages" / ("orders-" + version + ".zip")
-                    )
-                    expect(page.locator(".pkgRow.chosen")).to_contain_text(version)
+                    if version == "1.5.0":
+                        choose_github(page, "api")
+                        expect(field(page, "release.version")).to_have_value("")
+                    else:
+                        with page.expect_file_chooser() as chooser:
+                            click("localFile")
+                        chooser.value.set_files(
+                            target / "packages" / ("orders-" + version + ".zip")
+                        )
+                        expect(page.locator(".pkgRow.chosen")).to_contain_text(version)
                     fill("release.version", version)
                     click("preview")
+                    if version == "1.5.0":
+                        expect(page.locator(".confirmCard")).to_contain_text(SHA)
                     click("execute")
                     expect(
                         button(page, "continueCandidate", ".card.task")
                     ).to_be_visible(timeout=90000)
                     assert (target / "current").resolve().name == "r-0142"
                     click("continueCandidate")
+                    if version == "1.5.0":
+                        expect(page.locator(".confirmCard")).to_contain_text(SHA)
                     fill("plan.prod", "orders")
                     click("execute")
 

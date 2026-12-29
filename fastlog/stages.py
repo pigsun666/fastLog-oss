@@ -119,6 +119,7 @@ class Stages:
                 id=candidate["id"],
                 version=new["version"],
                 sha=new["sha"],
+                github=candidate.get("github"),
                 expires=candidate["candidateUntil"],
                 changes=new.get("changes", []),
                 dependencyReport=new.get("dependencyReport"),
@@ -203,6 +204,10 @@ class Stages:
                 raise ValueError("没有可用的上一版")
             if action == "prepare" and a["mode"] == "python":
                 pkg, path = q.packages.select(a, p.get("package"), q.limit())
+                if pkg.get("github") and a.get("version") and not p.get("version"):
+                    raise ValueError(
+                        "请填写版本接口会返回的业务版本，提交编号不能代替业务版本"
+                    )
                 expected = p.get("version") or pkg["version"]
                 if not isinstance(expected, str) or not re.fullmatch(
                     r"[a-zA-Z0-9][a-zA-Z0-9.+_-]{0,127}", expected
@@ -256,6 +261,8 @@ class Stages:
                 sha=target["sha"],
                 version=target["version"],
             )
+            if action == "switch" and src.get("github"):
+                pkg["github"] = src["github"]
             changes = (
                 target.get("changes") if action == "switch" else delta(a, old, target)
             )
@@ -267,6 +274,21 @@ class Stages:
         expires = int(time.time()) + 600
         with q.lock:
             q.cfg.ensure(rev)
+            # A rollback may return to an earlier GitHub snapshot or to an
+            # unrelated local baseline. Match the actual target, never the
+            # source of the switch being undone.
+            if action == "rollback" and a["mode"] == "python":
+                sig = binding(a, h)
+                for record in reversed(q.tasks.values()):
+                    if (
+                        record.get("binding") == sig
+                        and record["action"] == "switch"
+                        and record["status"] == "success"
+                        and same_version(record["_destination"], target)
+                    ):
+                        if record.get("github"):
+                            pkg["github"] = record["github"]
+                        break
             q.prune()
             if len(q.plans) >= 64:
                 raise HTTPException(429, "已有过多待确认计划")
@@ -295,6 +317,7 @@ class Stages:
             version=target["version"],
             priorVersion=old["version"],
             sha=target["sha"],
+            github=pkg.get("github"),
             checks=live["checks"],
             warnings=live["warnings"],
             changes=changes or [],
