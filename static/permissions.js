@@ -1,7 +1,7 @@
 // Each choice goes through the same revision-checked review as settings.
 // Nothing is enabled by following a link or accepting a different permission.
 import { $, S, B, rows, note, esc, config, diffBlock, modal, cancel, close,
-  toggle, refresh, render, toast, sourceHost, api, clone } from './common.js';
+  toggle, refresh, render, go, toast, sourceHost, api, clone } from './common.js';
 
 export function dockerNeeded(h) {
   return !S.settings.docker ? 'docker' : h.transport === 'ssh' && !h.docker ? 'server' : '';
@@ -93,7 +93,8 @@ export async function reviewGrant(type, id) {
       close();
       await refresh();
       if (S.pageVersion === page) {
-        render();
+        if (type === 'publish' && S.page === 'release') go('release', id);
+        else render();
         toast('授权已保存，尚未执行操作');
       }
     }, true);

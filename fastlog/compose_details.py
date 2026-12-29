@@ -148,12 +148,25 @@ def _service(name, spec, members):
         for raw in item.get("Mounts") or []:
             mount = _mount(raw, True)
             mounts[tuple(mount.values())] = mount
-    live_paths = {(m["type"], m["target"]) for m in mounts.values()}
-    for m in declared_mounts:
-        if (m["type"], m["target"]) not in live_paths:
-            mounts[tuple(m.values())] = m
-    kind = _role(name, image or declared)
+
+    # A named volume can be project-prefixed by Compose. Compare literal
+    # sources only for bind mounts, and always compare access mode.
+    def signature(m):
+        return (m["type"], m["readOnly"], m["source"] if m["type"] == "bind" else "")
+
+    live_paths = {}
+    for m in mounts.values():
+        live_paths.setdefault(m["target"], set()).add(signature(m))
     warnings = []
+    mismatch = False
+    for m in declared_mounts:
+        actual = live_paths.get(m["target"])
+        if actual != {signature(m)}:
+            mounts[tuple(m.values())] = m
+            mismatch |= bool(actual)
+    if mismatch:
+        warnings.append("同一位置的实际挂载与项目文件不同，请核对来源和读写权限。")
+    kind = _role(name, image or declared)
     if kind != "普通服务":
         warnings.append(f"按名称或镜像推测为{kind}，请核对数据存放位置和备份。")
     if mounts:

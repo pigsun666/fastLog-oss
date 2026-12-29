@@ -207,6 +207,22 @@ def publish(page: Page, tmp: Path, target: Path) -> str:
     expect(page.locator(".pkgRow.chosen")).to_contain_text(digest)
     assert not target.exists(), "Upload must not deploy"
 
+    # Restoring global access in place must reload existing packages.
+    button(page, "nav:apps", "nav").click()
+    button(page, "nav:system", ".sideItems").click()
+    feature = field(page, "admin.feature")
+    expect(feature).to_be_checked()
+    feature.locator("..").click()
+    button(page, "saveSettings").click()
+    button(page, "accept", "#modal").click()
+    expect(page.locator(".sideStatus")).to_contain_text("业务发布已关闭")
+    button(page, "nav:release", "nav").click()
+    button(page, f"grant:publish:{APP}").click()
+    field(page, "grantAck").locator("..").click()
+    button(page, "accept", "#modal").click()
+    expect(page.locator(".pkgRow.chosen")).to_contain_text(digest)
+    assert not target.exists()
+
     button(page, "preview").click()
     confirmation = page.locator(".confirmCard")
     expect(confirmation).to_contain_text(str(target))

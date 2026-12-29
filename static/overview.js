@@ -16,9 +16,10 @@ const history = (tasks) => tasks.map(t =>
     <div class="tools">${badge(statuses[t.status] || '待核实', t.status === 'success' ? 'green' : 'amber')}
     ${B('detail:' + t.id,'详情','link','right')}</div></div>`).join('') || '<p class="empty">还没有发布记录。</p>';
 
-export async function openOverview(id) {
+export async function openOverview(target) {
   const page = S.pageVersion;
-  const view = S.overview = {id, tab:'about', tasks:[], services:[], loading:true};
+  const { id, tab = 'about' } = typeof target === 'string' ? { id: target } : target;
+  const view = S.overview = {id, tab, tasks:[], services:[], loading:true};
   render(true);
   const [tasks, monitor] = await Promise.allSettled([api('/api/tasks'), api('/api/monitor')]);
   if (page !== S.pageVersion || S.overview !== view) return;

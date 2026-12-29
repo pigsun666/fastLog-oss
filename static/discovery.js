@@ -13,6 +13,11 @@ function fresh(h) {
     directory:same ? o.sourceRoot : '', services:false, filter:''};
 }
 export function initInventory(id) {
+  if (id?.resume) {
+    const v = S.inventory;
+    if (v?.results && v.revision === S.rev && inScope(v, S.onboarding)) return;
+    id = v?.host;
+  }
   const list = hosts();
   S.inventory = fresh(list.find(h => h.id === (id || S.onboarding.host)) || list[0]);
 }

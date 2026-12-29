@@ -227,6 +227,7 @@ function start(t, edit, appId = '', hint = null) {
     link: !!appId,
     enabled: edit?.enabled ?? edit?.monitor ?? true,
     origin: S.page,
+    fromApp: S.page === 'overview' ? { id: S.overview.id, tab: S.overview.tab } : null,
   };
   const hosts = available(q);
   const preferred = appId
@@ -1181,7 +1182,9 @@ export function quickAction(k, id, param) {
         q.found = null;
         q.choice = '';
         q.service = '';
-      } else if (q.goal === 'publish') return go('deploy', 'existing');
+      } else if (q.fromApp) return go('overview', q.fromApp);
+      else if (q.origin === 'inventory') return go('inventory', { resume: true });
+      else if (q.goal === 'publish') return go('deploy', 'existing');
       else return go(q.origin === 'adopt' ? 'myApps' : q.origin || 'apps');
       break;
     default:

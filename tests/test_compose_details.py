@@ -207,6 +207,30 @@ def test_summary_explains_members_dependencies_and_data(project):
     assert not p.app["publish"] and not p.app["control"]
 
 
+@pytest.mark.parametrize(
+    "source,readonly,changed",
+    [
+        ("/srv/old", True, False),
+        ("/srv/new", True, True),
+        ("/srv/old", False, True),
+    ],
+)
+def test_compare_mounts_at_same_destination(project, source, readonly, changed):
+    p = project
+    p.items[0]["Mounts"] = [
+        dict(Type="bind", Source="/srv/old", Destination="/data", RW=False)
+    ]
+    p.model["services"]["api"]["volumes"] = [
+        dict(type="bind", source=source, target="/data", read_only=readonly)
+    ]
+    row = get(p)["services"][0]
+    assert [m["origin"] for m in row["mounts"]] == (
+        ["实际", "声明"] if changed else ["实际"]
+    )
+    assert ("实际挂载与项目文件不同" in str(row["warnings"])) is changed
+    assert ("有可写挂载" in str(row["warnings"])) is not readonly
+
+
 def test_read_named_sibling_logs_uses_full_container_id(project):
     p = project
     result = get(p, "logs", service="worker", tail=5, since=900)
