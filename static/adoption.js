@@ -6,16 +6,18 @@ import {
   api, refresh, diffBlock, formValue, render, go,
 } from './common.js';
 
+import { dockerNeeded, grantLink, publishAccess } from './permissions.js';
+
 const labels = {
-  draft: '接入草稿', review: '待核对', passed: '试运行通过', ready: '基线已准备',
-  managed: '已接管', manual: '待核实', returned: '已撤销接管', detached: '已解除管理',
+  draft: '接入草稿', review: '待核对', passed: '试运行通过', ready: '当前版本已保存',
+  managed: '已接管', manual: '待核实', returned: '已恢复原来的管理方式', detached: '已解除管理',
 };
 const ops = {
-  draft: '保存草稿', scan: '自动识别', observe: '保存为仅观察', trial: '隔离试运行',
-  prepare: '准备正式基线', adopt: '正式接管', abandon: '放弃准备',
-  undo: '撤销接管', detach: '解除管理', reconcile: '核实现场', stop: '停止试运行',
+  draft: '保存草稿', scan: '自动识别', observe: '保存为仅观察', trial: '试运行',
+  prepare: '保存当前版本', adopt: '正式接管', abandon: '放弃准备',
+  undo: '恢复原来的管理方式', detach: '解除管理', reconcile: '核实现场', stop: '停止试运行',
 };
-const steps = ['项目位置', '核对结果', '准备试跑', '查看结果', '管理与交还'];
+const steps = ['选择项目', '检查环境', '准备试运行', '试运行结果', '正式接管'];
 const records = () => S.adoptions || [];
 export const recordOf = (id) => records().find((r) => r.id === id);
 export const activeJoin = () => records().find((r) => r.busy);
@@ -29,6 +31,7 @@ const action = (op, title, icon = 'next', disabled = false, cls = 'primary') =>
   B('joinPreview:' + op, title, cls, icon, disabled ? 'disabled' : '');
 function stateTag(r) {
   if (r.busy) return badge((ops[r.busy] || '操作') + '中', 'blue');
+  if (r.reviewNeeded) return badge(r.reviewNeeded === 'host' ? '需重新识别' : '需重新试运行', 'amber');
   if (r.stage === 'review' && !r.report?.canTrial) return badge('待补条件', 'amber');
   return badge(labels[r.stage] || '待确认',
     r.stage === 'manual' ? 'amber' : ['managed', 'passed'].includes(r.stage) ? 'green' : 'blue');
@@ -81,7 +84,7 @@ export function joinAccess() {
     ${S.demo?.spec && !o.sourceRoot ? note(demoIntro() + ' ' + joinGuide(S.demo.spec.kind === 'python' ? 'start' : 'compose')) : ''}
     ${o.sourceRoot ? rows([
       ['操作范围', hostOf(o).name + ' / ' + o.account],
-      ['已有项目根', o.sourceRoot], ['受管工作根', o.managedRoot || '未设置'],
+      ['允许查看', o.sourceRoot], ['版本存放范围', o.managedRoot || '未设置'],
     ]) : '<p class="sub">尚未指定允许操作的主机、账号和工作目录。</p>'}
     ${note('两项权限单独生效。接管后，仍需在应用中明确授权发布与独立启停。')}</section>`;
 }
@@ -93,10 +96,10 @@ export function joinBanner(a) {
           B('adopt:' + a.id, '接入已有项目', 'link', 'next')) : '';
   const base = r.report?.version || r.spec.release;
   const detail = r.stage === 'managed'
-    ? '接管基线 ' + (base || '待核实') + (a.publish && S.feature ? ' · 允许发布' : ' · 发布未开启')
+    ? '接管时的版本 ' + (base || '待核实') + (a.publish && S.feature ? ' · 允许发布' : ' · 发布未开启')
     : r.error || r.report?.blockers?.[0] || '可在接入记录中查看识别结果、执行进度和历史。';
   return `<div class="card joinBanner"><div>${stateTag(r)}<span>${esc(detail)}</span></div><div class="tools">
-    ${r.stage === 'managed' && !a.publish ? B('edit:' + a.id, '配置发布权限', 'link', 'shield') : ''}
+
     ${B('adopt:' + a.id, r.busy ? '查看进度' : r.stage === 'managed' ? '接管与交还' :
       finished(r) ? '查看记录' : '继续接入', 'soft', 'right')}</div></div>`;
 }
@@ -197,23 +200,23 @@ export function pollJoin() {
 }
 
 function accessEditor() {
-  const o = scopeDraft, h = hostOf(o);
+  const o = scopeDraft, h = hostOf(o), rev = S.rev;
   modal('已有项目接入权限',
     `<div class="formcontent">
     <div class="fields">${field('目标主机', select('onboard.host', S.hosts.map((v) =>
       [v.id, v.name + ' · ' + v.os]), h.id))}${field('操作账号', select('onboard.account', h.accounts, o.account))}</div>
-    ${field('已有项目根目录', input('onboard.sourceRoot', o.sourceRoot, '/srv/legacy'),
+    ${field('允许查看的项目文件夹', input('onboard.sourceRoot', o.sourceRoot, '/srv/legacy'),
       '指定现有目录。应用源码、原脚本或 Compose 项目必须在此范围内。')}
-    ${field('受管工作根目录', input('onboard.managedRoot', o.managedRoot, '/srv/managed'),
+    ${field('FastLog 存放版本的文件夹', input('onboard.managedRoot', o.managedRoot, '/srv/managed'),
       'Python 受管目录与新脚本的允许范围。两个根目录不得相互嵌套，Compose 可留空。')}
-    ${toggle('onboard.trial', o.trial, '允许隔离试运行', '使用空数据，关闭外发，完成后自动回收试验资源。')}
+    ${toggle('onboard.trial', o.trial, '允许试运行', '使用空数据，关闭外发，完成后自动回收试验资源。')}
     ${toggle('onboard.adopt', o.adopt, '允许接管当前版本', '只授权本范围，仍需逐项预览和确认。')}
-    ${note('此主机的 Docker 管理' + (docker(h) ? '已获授权。' : '未获授权。请在系统与访问及对应的 SSH 主机中分别开启。') +
+    ${note('修改授权目录会清除两项勾选。此主机的 Docker 管理' + (docker(h) ? '已获授权。' : '尚未开启，可在试运行页面核对。') +
       '试运行需要 Docker。此处单独保存，不会开启发布。', docker(h) ? '' : 'warn')}
     </div>`,
     cancel + B('accept', '保存接入权限', 'primary', 'check'),
     async () => {
-      await api('/api/onboarding', { ...o, rev: S.rev });
+      await api('/api/onboarding', { ...o, rev });
       close();
       await refresh();
       render();
@@ -289,12 +292,12 @@ function specForm(s) {
       opt('strategy', '依赖策略', [['stdlib', '仅标准库'], ['pip_locked', '哈希锁定清单']]) +
       f('wheel_dir', '离线 wheel 目录', '使用锁定依赖时核对该目录。') +
       f('scripts', '原固定脚本目录', '放着 start、stop、status 的目录。用 systemd 时留空。') +
-      f('managedScripts', '受管固定脚本目录', '位于受管工作根内。') +
-      f('unit', '原 systemd 单元', 'Linux 中原来的服务名。脚本启动时留空。', 'orders.service') +
-      f('managedUnit', '预装受管单元', '接管后使用的服务名，只识别可先留空。', 'orders-managed.service') +
-      opt('scope', 'systemd 作用域', [['system', '系统级'], ['user', '当前账号用户级']]) +
-      f('root', '受管应用目录', '以后存放新版本的独立目录，只识别可先留空。') +
-      f('runner', '隔离试验镜像', '使用本机已备妥的 Python 镜像。')
+      f('managedScripts', '接管后用的脚本文件夹', '位于版本存放范围内。') +
+      f('unit', '当前 Linux 服务', 'Linux 中原来的服务名。脚本启动时留空。', 'orders.service') +
+      f('managedUnit', '接管后用的 Linux 服务', '接管后使用的服务名，只识别可先留空。', 'orders-managed.service') +
+      opt('scope', '服务归属', [['system', '系统级'], ['user', '当前账号用户级']]) +
+      f('root', '应用版本文件夹', '以后存放新版本的独立目录，只识别可先留空。') +
+      f('runner', '试运行用的 Docker 镜像', '使用本机已备妥的 Python 镜像。')
     )}
     ${check('passPort', '入口接收端口参数', '请按现有启动协议确认。')}
     ${check('allowStatus', '单独允许读取脚本状态', '仅在已审阅固定 status 脚本后授权。关闭时不执行状态脚本。')}
@@ -335,9 +338,9 @@ function specForm(s) {
         f('timeout', '最长等待秒数', '', '', 'type="number" min="5" max="600"')
       )}
     </details>
-    <details class="joinFields qRuntime" ${form.more ? 'open' : ''}><summary>更多设置 · 启动方式和试跑条件</summary>
+    <details class="joinFields qRuntime" ${form.more ? 'open' : ''}><summary>更多设置 · 启动方式和试运行条件</summary>
     ${s.kind !== 'compose' ? python : ''}${s.kind !== 'python' ? compose : ''}
-    ${check('stateless', '确认目标为无状态服务', '重建不会丢数据，另开一份不会重复发消息、执行任务或写入业务数据。不确定就先不勾。')}
+    ${check('stateless', '确认重启或另开一份不会丢数据或重复处理业务', '例如程序不在本机保存订单，也不会重复发消息、定时执行任务或修改数据。不确定就先不勾。')}
     </details>
     ${form.id && recordOf(form.id)?.report ? note('重新识别或另存草稿后，需依据新证据重新试运行。', 'warn') : ''}`;
 }
@@ -346,8 +349,8 @@ function scopeSummary(s) {
   const inScope = o.host === s.host && o.account === s.account;
   return `<div class="joinScope"><div class="between"><h3>接入权限</h3>${B('onboarding', '配置', 'link', 'settings')}</div>
     <div class="tools">${flag(inScope && o.trial, '试运行') + flag(inScope && o.adopt, '接管') + flag(docker(h), 'Docker')}</div>
-    <small>${inScope && o.sourceRoot ? '已有项目根 · ' + esc(o.sourceRoot) : '当前主机和账号尚未指定操作范围。'}</small>
-    ${inScope && o.managedRoot ? '<small>受管工作根 · ' + esc(o.managedRoot) + '</small>' : ''}
+    <small>${inScope && o.sourceRoot ? '允许查看 · ' + esc(o.sourceRoot) : '当前主机和账号尚未指定操作范围。'}</small>
+    ${inScope && o.managedRoot ? '<small>版本存放范围 · ' + esc(o.managedRoot) + '</small>' : ''}
   </div>`;
 }
 function aside(s, r) {
@@ -367,12 +370,13 @@ function aside(s, r) {
     ${rows([
       ['主机 / 账号', hostOf(s).name + ' / ' + s.account],
       ['原入口', destination(s)],
-      ['试验入口', '隔离容器 · 仅回环访问'],
+
       ['目标入口', isCompose(s) ? s.managed_override : s.managedUnit || s.managedScripts || s.root || '待确认'],
-      ['数据', '空数据试验，不迁移真实数据'],
-      ['可能中断', '首次切换仅涉及目标服务，具体以确认单为准'],
+
+      ['是否会停服', form.step < 5 ? '试运行不影响原服务' : finished(r) ? '查看记录不会停服' : '正式接管可能短暂中断'],
     ])}
     ${scopeSummary(s)}
+    ${B('onboarding', '查看接入权限', 'link', 'shield')}
     ${r ? B('joinEvents', '接入记录 · ' + (r.events?.length || 0), 'link', 'history') : ''}
   </aside>`;
 }
@@ -392,15 +396,18 @@ function report(r) {
   const online = evidence.some(x => x.name === '运行版本' && x.source === '运行中核实');
   const running = evidence.some(x => x.name === '运行服务' && x.source === 'Compose 标签');
   const candidates = evidence.some(x => x.source === '运行容器' && x.name.includes(' / ') && !d.fingerprint);
+  const scanned = (r.events || []).filter(e => e.op === 'scan').pop();
   const entry = evidence.find(x => x.name === '源码入口');
   const title = online ? '服务可以访问，运行版本 ' + esc(d.version) :
     running ? '已确认 ' + esc(r.spec.service) + ' 容器正在运行' :
     candidates ? '发现多个可能的服务，请选择一个' :
     r.spec.kind === 'auto' ? '还需要确认启动方式' : '已查看项目，运行状态还需核对';
-  const next = candidates ? '选择服务后再检查一次。' :
+  const next = r.reviewNeeded === 'host' ? '服务器或账号配置已改动，原检查结果不能继续使用。' :
+    candidates ? '选择服务后再检查一次。' :
     !r.spec.port ? '补充实际访问端口，才能检查是否在线。' :
-    d.canTrial ? '下一步可以隔离试跑当前版本。也可以稍后从「我的应用」继续。' :
-    '核对结果已记录。试跑前，请先解决下面的问题。';
+    d.canTrial ? (online ? '运行版本已核实。下一步检查试运行权限。' :
+      '可以试运行副本，原服务的运行版本还没核实。请先核对下方提示。') :
+    '核对结果已记录。试运行前，请先解决下面的问题。';
   const choices = evidence.map((x, i) => {
     if (!candidates || x.source !== '运行容器' || !x.name.includes(' / ')) return '';
     const ports = [...x.value.matchAll(/(\d+) → (\d+)\/tcp/g)];
@@ -410,21 +417,24 @@ function report(r) {
   }).join('');
   return `<div class="joinProof"><h2>${title}</h2></div>${note(next)}
     ${rows([['项目名称', r.spec.name],
-      ['运行版本', online ? d.version : '未确认'],
+      ['运行版本', online ? d.version + ' · 程序实际返回' : '未确认'],
+      ['识别时间', scanned?.at ? stamp(scanned.at) : '未记录'],
+      ['服务端口', r.spec.port || '待填写'],
+      ['启动方式', isCompose(r.spec) ? 'Docker Compose' : r.spec.unit || (r.spec.scripts ? 'Python 脚本' : '待核对')],
       ...(entry ? [['从文件看到', entry.value]] : []),
       ...(!online && d.version ? [['待核对的版本', d.version]] : []),
-      ['下一步', d.canTrial ? '可以试跑当前版本' : '先核对项目信息']])}
+      ['下一步', r.reviewNeeded === 'host' ? '重新识别项目' : d.canTrial ? '可以试运行当前版本' : '先核对项目信息']])}
     ${choices}
-    ${d.blockers?.length ? '<details class="qExtra" '+(!d.canTrial&&!candidates?'open':'')+'><summary>发布前还要确认什么？</summary>' + issueList(r) + B('joinComplete','去补充设置','link','edit') + '</details>' : ''}
+    ${d.blockers?.length ? '<details class="qExtra" '+((!d.canTrial || !online) && !candidates?'open':'')+'><summary>发布前还要确认什么？</summary>' + issueList(r) + B('joinComplete','去补充设置','link','edit') + '</details>' : ''}
     <details class="qExtra"><summary>查看技术细节和识别依据</summary>
     ${rows([
       ['原业务版本', d.version || r.spec.release || '待确认'],
-      ['运行身份', d.identity || '待确认'],
+      ['正在运行的程序', d.identity || '待确认'],
       ...(isCompose(r.spec) ? [
         ['项目 / 服务', destination(r.spec)],
         ['启动文件顺序', r.spec.files.join(' → ') || '待确认'],
         ['末位覆盖文件', r.spec.managed_override],
-        ['预计动作', d.bindingOnly ? '仅登记现有基线，不重建容器' : '核对单服务同版本重建条件'],
+        ['预计动作', d.bindingOnly ? '仅登记现有版本，不重建容器' : '核对单服务同版本重建条件'],
       ] : r.spec.kind === 'python' ? [
         ['启动方式', r.spec.unit
           ? (r.spec.scope === 'user' ? '当前账号用户级' : '系统级') + ' · ' + r.spec.unit
@@ -437,28 +447,40 @@ function report(r) {
 }
 function requirements(r, op) {
   const o = S.onboarding || {}, s = r.spec, h = hostOf(s);
-  const trial = op === 'trial';
-  const reasons = [];
-  if (!o.sourceRoot || o.host !== s.host || o.account !== s.account)
-    reasons.push('请指定当前主机、账号和已有项目根目录。');
-  if (!o[trial ? 'trial' : 'adopt']) reasons.push('请开启' + (trial ? '隔离试运行' : '接管') + '权限。');
-  if ((trial || isCompose(s)) && !docker(h)) reasons.push('请在「系统与访问」和目标 SSH 主机中开启 Docker 管理。');
-  if (!trial && !isCompose(s) && !o.managedRoot) reasons.push('请指定 Python 受管工作根目录。');
-  return reasons.length ? note(esc(reasons.join('')) + ' ' + B('onboarding', '配置接入权限', 'link'), 'warn') : '';
+  const trial = op === 'trial', grant = trial ? 'trial' : 'adopt';
+  if (r.reviewNeeded === 'host')
+    return note('服务器或账号配置已改动，先回到「选择项目」重新识别。' +
+      (r.stage === 'ready' ? '请先放弃本次准备。' : B('joinStep:1','回去核对','link')), 'warn');
+  if (!trial && r.reviewNeeded === 'trial') return note('试运行已过期，或范围、检查设置有变化。' +
+    (r.stage === 'ready' ? '请先放弃本次准备。' : B('joinStep:3','重新试运行','link')), 'warn');
+  const need = (trial || isCompose(s)) && dockerNeeded(h);
+  const scope = o.sourceRoot && o.host === s.host && o.account === s.account &&
+    (s.directory === o.sourceRoot || s.directory.startsWith(o.sourceRoot + '/'));
+  const folder = !trial && !isCompose(s) && !o.managedRoot;
+  if (!scope || folder)
+    return note((folder ? '请指定 FastLog 存放版本的文件夹。' : '请重新核对服务器、账号和允许查看的项目文件夹。') +
+      B('onboarding', '配置接入权限', 'link', 'shield'), 'warn');
+  if (!need && o[grant]) return '';
+  const todo = [];
+  if (need) todo.push(need === 'docker' ? '系统的 Docker 管理' : '此服务器的 Docker 管理');
+  if (!o[grant]) todo.push(trial ? '此目录的试运行权限' : '此目录的接管权限');
+  return note('还需要开启' + todo.join('、') + '。每项单独确认。' +
+    grantLink(need || grant, need ? s.host : r.id, '核对' + todo[0]), 'warn');
 }
 function trialPlan(r) {
   const s = r.spec;
-  return issueList(r) + requirements(r, 'trial') + rows([
-    ['验证对象', s.name + ' · ' + (r.report?.version || s.release || '原版本')],
-    ['隔离运行器', isCompose(s) ? '当前服务的原镜像' : s.runner],
-    ['访问与网络', '仅回环地址，关闭外发。试验不使用正式域名或端口'],
-    ['数据与依赖', '只使用空数据，不接入生产数据库或消息队列'],
-    ['健康检查', s.health + ' · 版本接口 ' + (s.version || '未配置')],
-    ['验收策略', '连续 ' + (S.policy?.checks || 3) + ' 次，间隔 ' +
-      (S.policy?.interval || 2) + ' 秒，限时 ' + s.timeout + ' 秒'],
-    ['资源上限', '1 核 · 512 MB 内存 · 80 个进程 · 试验区 320 MB'],
-    ['回收', '完成后自动释放容器，最长运行 15 分钟。可提前停止。'],
-  ]) + note('原业务保持运行。试运行通过后仍需核对报告，另行准备正式基线。');
+  return requirements(r, 'trial') + note('只启动一份临时副本。原程序照常运行，完成后自动清理副本。') +
+    rows([['要试的版本', s.name + ' · ' + (r.report?.version || s.release || '待核对')],
+      ['使用的数据', '空数据，不连接正式数据库和消息队列'],
+      ['怎样算通过', '连续 ' + (S.policy?.checks || 3) + ' 次通过 ' + s.health + ' 检查' +
+        (s.version ? '，并核对 ' + s.version + ' 返回的版本' : '')]]) +
+    '<details class="qExtra"><summary>运行环境与资源限制</summary>' +
+    rows([['Docker 镜像', isCompose(s) ? '当前服务使用的镜像' : s.runner],
+      ['网络', '只在容器内访问，关闭外发，不使用正式域名或端口'],
+      ['检查间隔', (S.policy?.interval || 2) + ' 秒，限时 ' + s.timeout + ' 秒'],
+      ['资源上限', '1 核 · 512 MB 内存 · 80 个进程 · 临时空间 320 MB'],
+      ['清理时间', '完成后自动释放，最长 15 分钟。可提前停止。']]) +
+    '</details>' + issueList(r);
 }
 function events(r, limit = 100) {
   return `<div class="joinEvents">${(r.events || []).slice(-limit).reverse().map((e) =>
@@ -466,10 +488,10 @@ function events(r, limit = 100) {
     <p>${esc(e.text)}</p></div></div>`).join('') || '<small>暂无操作记录。</small>'}</div>`;
 }
 function trialResult(r) {
-  const expired = r.trialAt && Date.now() >= (r.trialAt + 86400) * 1000;
+  const expired = !!r.reviewNeeded || r.trialAt && Date.now() >= (r.trialAt + 86400) * 1000;
   const passed = !expired && ['passed', 'ready'].includes(r.stage);
-  return `${note(expired ? '试运行报告已到期，请重新试跑。若基线已准备，请先放弃准备。' :
-    passed ? '隔离试运行通过。可检查同版本接管条件。' :
+  return `${r.reviewNeeded ? requirements(r, 'prepare') : note(expired ? '试运行报告已到期，请重新试运行。若已保存当前版本，请先放弃准备。' :
+    passed ? '试运行通过。可检查同版本接管条件。' :
     '尚未取得有效的试运行结果，请核对记录后重新试运行。', passed ? 'good' : 'warn')}
     ${rows([['验收版本', r.report?.version || r.spec.release || '待核实'],
       ['试验时间', r.trialAt ? stamp(r.trialAt) : '尚未验证'], ['测试数据', '仅空数据，未验证数据迁移']])}
@@ -489,14 +511,14 @@ function baseline(r) {
   const ready = r.stage === 'ready';
   return requirements(r, ready ? 'adopt' : 'prepare') + issueList(r) +
     (r.trialAt && Date.now() >= (r.trialAt + 86400) * 1000
-      ? note('试运行报告已到期。请先放弃已准备的基线，再重新试运行。', 'warn') : '') +
+      ? note('试运行报告已到期。请先放弃准备好的版本，再重新试运行。', 'warn') : '') +
     `<div class="versionPair"><div><small>现有服务</small><b>${esc(base)}</b></div>
-    ${ic('next', 20)}<div><small>受管基线</small><b>${esc(base)}</b></div></div>` +
+    ${ic('next', 20)}<div><small>接管后的版本</small><b>${esc(base)}</b></div></div>` +
     rows([
       ['原入口', destination(s)],
       ['受管入口', isCompose(s) ? s.managed_override : s.managedUnit || s.managedScripts || s.root],
-      ['当前操作', ready ? '核实原入口、恢复条件和最新状态，再确认接管。' : '准备同版本基线。此步骤不停止原服务。'],
-      ['作用范围', isCompose(s) ? r.report?.bindingOnly ? '只核对并登记基线，不重建容器。' :
+      ['当前操作', ready ? '确认后由 FastLog 管理，程序版本保持不变。' : '先保存当前版本，方便以后恢复。原服务继续运行。'],
+      ['作用范围', isCompose(s) ? r.report?.bindingOnly ? '只核对并登记当前版本，不重建容器。' :
         '仅指定服务。是否重建以接管确认单为准。' : '同端口切换可能短暂停服，原目录和启动方式保留用于恢复。'],
       ['外部资源', '域名、代理和防火墙保持不变。数据库与外部写入不会随撤销恢复。'],
     ]) + note('接管与升级分开执行。完成接管后，新版本发布和独立启停仍需另行授权。');
@@ -509,12 +531,12 @@ function conclusion(r) {
   const intro = {
     managed: '接管已完成。后续发布在发布控制台中操作。',
     manual: '当前现场待核实。核实前禁止重复执行接管或切换。请先核对服务入口和最后一条记录。',
-    returned: '已撤销接管。原入口的恢复情况请查看下方记录。',
+    returned: '已交还给原启动方式，请核对下方记录。',
     detached: '管理权已交还。保留当前运行入口和业务版本，由维护者负责后续变更。',
   }[r.stage];
   return note(intro, manual ? 'warn' : 'good') +
     rows([
-      ['原始基线', base || '未知'],
+      ['接管时的版本', base || '未知'],
       ['当前登记版本', app?.current || (managed ? base : '') || '请核对运行现场'],
       ['原入口', destination(r.spec)],
       ...(managed ? [
@@ -523,12 +545,12 @@ function conclusion(r) {
         ['快速撤销截止', r.undoUntil ? stamp(r.undoUntil) : '以现场复核为准'],
       ] : []),
     ]) +
-    (managed ? `<div class="qRelated"><h3>可选设置</h3><div class="tools">${B('appLogs:' + r.id, '关联日志', '', 'logs')}${B('qMonitor:' + r.id, '添加监控', '', 'pulse')}</div></div><div class="joinExit">
+    (managed ? publishAccess(app) + `<div class="qRelated"><h3>可选设置</h3><div class="tools">${B('appLogs:' + r.id, '关联日志', '', 'logs')}${B('qMonitor:' + r.id, '添加监控', '', 'pulse')}</div></div><div class="joinExit">
       <h3>交还管理权</h3>
-      ${blocked ? note('请先处理待切换候选、核实异常或退回基线。撤销接管不会自动降版。', 'warn') :
+      ${blocked ? note('请先处理待发布的新版、核实异常或退回接管时的版本。恢复原来的管理方式不会自动降版。', 'warn') :
         expired ? note('快速撤销窗口已过期。可保留当前入口解除管理。', 'warn') : ''}
-      <p>撤销接管会恢复原启动方式。解除管理保留当前运行版本和入口。</p>
-      <div class="tools">${action('undo', '撤销接管', 'history', !!(blocked || expired), '')}
+      <p>选择恢复时，改用接管前的启动方式。只解除管理时，程序继续按目前的方式运行。</p>
+      <div class="tools">${action('undo', '恢复原来的管理方式', 'history', !!(blocked || expired), '')}
       ${action('detach', '解除管理，保留运行', 'shield', !!(app?.candidate || app?.needs), '')}</div>
     </div>` : '') + events(r, 5);
 }
@@ -554,18 +576,18 @@ function joinFooter(r) {
     right = B('joinScan', '自动识别', 'primary', 'search');
   } else if (step === 2) {
     left = back(1, '修改来源');
-    right = B('nav:myApps', '稍后继续', 'plain') +
-      B('joinStep:3', '准备试跑', 'primary', 'next', r.report?.canTrial ? '' : 'disabled');
+    right = r.reviewNeeded === 'host' ? B('joinStep:1','回去重新识别','primary','reset') : B('nav:myApps', '稍后继续', 'plain') +
+      B('joinStep:3', '准备试运行', 'primary', 'next', r.report?.canTrial ? '' : 'disabled');
   } else if (step === 3) {
-    left = back(2, '核对识别');
+    left = back(2, '返回检查结果');
     right = action('trial', '预览试运行', 'play', !r.report?.canTrial || !!requirements(r, 'trial'));
   } else if (step === 4) {
-    left = r.stage === 'ready' ? '' : back(3, '重新试运行');
-    right = B('joinStep:5', '检查接管条件', 'primary', 'next',
+    left = r.stage === 'ready' || r.reviewNeeded ? '' : back(3, '重新试运行');
+    right = r.reviewNeeded && r.stage !== 'ready' ? '' : B('joinStep:5', '检查接管条件', 'primary', 'next',
       r.stage === 'ready' || (r.stage === 'passed' && r.report?.canAdopt) ? '' : 'disabled');
   } else if (r.stage === 'managed') {
     left = B('edit:' + r.id, '配置应用权限', '', 'shield');
-    right = B('open:' + r.id, '发布控制台', 'primary', 'release');
+    right = B('overview:' + r.id, '应用详情', 'soft', 'apps') + B('open:' + r.id, '发布控制台', 'primary', 'release');
   } else if (r.stage === 'manual') {
     left = B('joinEvents', '查看证据', '', 'history');
     right = action('reconcile', '核实现场', 'shield');
@@ -574,8 +596,8 @@ function joinFooter(r) {
     right = B('joinEvents', '查看交还记录', 'primary', 'history');
   } else {
     const ready = r.stage === 'ready';
-    left = ready ? action('abandon', '放弃准备', 'trash', false, 'plain') : back(4, '查看报告');
-    right = action(ready ? 'adopt' : 'prepare', ready ? '预览正式接管' : '准备正式基线',
+    left = ready ? action('abandon', '放弃准备', 'trash', false, 'plain') : back(4, '查看试运行结果');
+    right = action(ready ? 'adopt' : 'prepare', ready ? '预览正式接管' : '保存当前版本',
       'shield', !!requirements(r, 'adopt') || !r.report?.canAdopt ||
       !!(r.trialAt && Date.now() >= (r.trialAt + 86400) * 1000));
   }
@@ -588,35 +610,38 @@ function stepEnabled(r, n) {
   if (n === 1) return true;
   if (form.dirty || !r?.report) return false;
   if (n === 2) return true;
-  if (n === 3) return r.report.canTrial;
+  if (n === 3) return r.reviewNeeded !== 'host' && r.report.canTrial;
   if (n === 4) return !!r.trial || r.stage === 'passed';
   return r.stage === 'passed' && r.report.canAdopt;
 }
 export function joinPage() {
   const s = form.spec, r = recordOf(form.id);
   const title = r?.busy ? (ops[r.busy] || '操作') + '中' :
-    finished(r) && form.step === 5 ? labels[r.stage] : form.step === 5 && r?.stage === 'ready' ? '正式基线已准备' : steps[form.step - 1];
+    finished(r) && form.step === 5 ? labels[r.stage] : form.step === 5 && r?.stage === 'ready' ? '当前版本已保存' : steps[form.step - 1];
   const actions = (form.step === 1 ? B('importAdoption', '导入 JSON', '', 'upload') : '') +
     (r ? B('joinReload', '刷新', '', 'reset') : '') +
     (r && ['draft', 'review', 'passed'].includes(r.stage) && !r.busy
       ? B('joinDelete', '删除接入记录', 'plain', 'trash') : '');
   return `<main class="wizard joinWizard">
     <div class="breadcrumbs">${B('nav:myApps', '我的应用', 'plain', 'back')}${ic('right', 14)}接入已有项目</div>
-    ${head(esc(s.name || '接入已有项目'), '先核对项目，再试跑和确认接管。' + guideFor(s, r), actions)}
+    ${head(esc(s.name || '接入已有项目'), '先试运行当前版本，再决定是否交给 FastLog 管理。' + guideFor(s, r), actions)}
     ${S.demo?.spec && !form.id && form.step === 1 ?
       note((form.demo ? '已填好本机示例。' : '') + demoIntro() + ' ' +
         B('joinDemo', '填入本机示例', 'soft', 'terminal') +
         B('onboarding', '配置接入权限', 'link', 'shield')) : ''}
-    <div class="stepper">${steps.map((name, i) => {
-      const n = i + 1, active = n === form.step;
+    <div class="stepper">${[1, 2, form.step === 4 || (form.step === 5 && r?.trial) ? 4 : 3, 5].map((n, i) => {
+      const name = ['选择项目', '检查环境', '试运行', finished(r) ? '接管记录' : '正式接管'][i];
+      const active = n === form.step;
       return `<button data-act="joinStep:${n}" class="${active ? 'now' : n < form.step ? 'done' : ''}"
-        ${stepEnabled(r, n) && !active ? '' : 'disabled'}><i>${n < form.step ? ic('check', 15) : n}</i><span>${name}</span></button>`;
+        ${stepEnabled(r, n) && !active ? '' : 'disabled'}><i>${n < form.step ? ic('check', 15) : i + 1}</i><span>${name}</span></button>`;
     }).join('')}</div>
     <div class="wizLayout"><section class="card form">
       <div class="formTitle between"><h2>${esc(title)}</h2>${env(s)}</div>
       <div class="formcontent">
         ${r?.error ? note(esc(r.error), 'warn') : ''}
         ${r?.outcome && !r.busy ? note(esc(r.outcome)) : ''}
+        ${r && !r.busy && form.step > 1 && isCompose(s) && s.service && s.files.length && r.report
+          ? B('composeView:' + (r.stage === 'managed' ? 'app:' : 'record:') + r.id, '项目服务与数据', 'soft', 'cube') : ''}
         ${content(s, r)}
         <div id="joinPending" aria-live="polite"></div><div id="error" class="error" role="alert"></div>
       </div>${joinFooter(r)}
@@ -650,7 +675,7 @@ function validate(s, action) {
   if (action === 'draft') return;
   if (!s.directory.startsWith('/') && !(s.kind === 'python' && s.unit && !s.directory))
     throw new Error('请填写原项目的绝对目录，或选择 Python 并指定已有 systemd 单元。');
-  if (!S.onboarding?.sourceRoot) throw new Error('请先在接入权限中指定目标主机、账号和已有项目根。');
+  if (!S.onboarding?.sourceRoot) throw new Error('请先在接入权限中指定目标主机、账号和允许查看。');
 }
 async function submitJoin(action, extra = {}, rev = S.rev) {
   const current = form, page = S.pageVersion;
@@ -697,13 +722,13 @@ async function preview(op) {
   const prod = r.spec.env === '生产' && ['adopt', 'undo', 'detach', 'reconcile'].includes(op);
   const message = {
     trial: '只启动临时试验容器，使用空数据，关闭外发。完成后自动回收。',
-    prepare: '仅准备相同业务版本的基线，不切换原入口。',
+    prepare: '保存当前版本以便恢复，原服务继续运行。',
     adopt: r.report?.bindingOnly
-      ? '只登记当前基线，不重建容器。配置将升级到 v3，后续写入仍须单独授权。'
+      ? '只登记当前版本，不重建容器。配置将升级到 v3，后续写入仍须单独授权。'
       : '只接管原业务版本，并升级至 v3 配置。目标可能短暂停服，请核对维护窗口、唯一入口及恢复条件。',
     undo: '交还给原启动方式。不会恢复数据库、共享文件或外部写入。',
     detach: '保留当前版本和现有入口，交还后续维护责任，关闭 FastLog 对该目标的写操作。',
-    abandon: '撤销本次基线的切换资格，原服务继续运行，已暂存文件保留。',
+    abandon: '撤销本次版本的切换资格，原服务继续运行，已暂存文件保留。',
     reconcile: '先核对当前运行状态与最新证据。只按本次确认单处理，不重复执行上次操作。',
   }[op];
   const ack = op === 'adopt' ? '我已核对目标、受影响的服务、维护窗口、唯一启动入口和恢复条件' :
@@ -792,7 +817,7 @@ export function joinAction(k, id, param) {
       return submitJoin('scan');
     }
     case 'joinStop':
-      return confirmBox('停止隔离试运行', note('仅请求停止本次试验，系统随后会核实并回收临时容器。'),
+      return confirmBox('停止试运行', note('仅请求停止本次试验，系统随后会核实并回收临时容器。'),
         '确认停止', () => submitJoin('stop'), true);
     case 'joinDelete':
       return confirmBox('删除接入记录', note('移除此项目尚未接管的记录。保留已登记的观察应用与原业务文件。', 'warn'),
@@ -803,6 +828,10 @@ export function joinAction(k, id, param) {
 export function joinValue(k, v) {
   if (k.startsWith('onboard.')) {
     const key = k.slice(8);
+    if (['managedRoot', 'sourceRoot'].includes(key) && scopeDraft[key] !== v) {
+      scopeDraft.trial = scopeDraft.adopt = false;
+      for (const name of ['trial','adopt']) $('#modal [data-key="onboard.' + name + '"]').checked = false;
+    }
     scopeDraft[key] = v;
     if (key === 'host' || key === 'account') {
       if (key === 'host') scopeDraft.account = hostOf(scopeDraft).accounts[0];

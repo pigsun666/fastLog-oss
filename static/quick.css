@@ -432,3 +432,47 @@
 .joinWizard .formcontent .qChoice {
   width: 100%;
 }
+
+/* App overview and in-context permissions */
+.ovLink { background:transparent;border:0;padding:0;cursor:pointer;font:inherit;text-align:left;color:inherit;max-width:100% }
+.ovLink .ident b { color:var(--g); }
+.ovLink:hover b { text-decoration:underline; }
+.overview { margin-bottom:12px; overflow-wrap:anywhere; }
+.ovTabs {display:flex; gap:16px; border-bottom:1px solid var(--line); padding:0 20px; overflow-x:auto}
+.ovTabs .btn {flex:none; height:54px;border-radius:0; padding:0 5px; border-bottom:3px solid transparent;}
+.ovTabs [aria-pressed=true] {border-bottom-color:var(--g);color:var(--g);font-weight:650}
+.overviewHistory { margin-top:26px; border-top:1px solid var(--line); padding-top:16px }
+.overview .statLine {margin:16px 0 8px;box-shadow:none}
+.overview .statLine b {white-space:normal;overflow-wrap:anywhere}
+.overview .statLine > div {min-width:0}
+.overview .historyRow small {display:block}
+.overview .notice {margin:14px 0}
+@media(max-width:640px) {
+ .ovTabs {gap:8px;padding:0 10px}
+ .ovTabs .btn {font-size:13px;height:44px}
+ .overview .historyRow {flex-wrap:wrap;gap:6px}
+}
+
+.inventoryForm {margin-bottom:18px}
+.inventoryForm fieldset {border:0; padding:0; margin:0; min-width:0; display:grid; gap:16px}
+.inventoryForm .field {min-width:0;margin:0}
+.inventoryResults {overflow-wrap:anywhere}
+.inventoryResults select {width:auto}
+.projectHint {display:grid;gap:8px;padding:18px 0;border-top:1px solid var(--line);margin-top:14px}
+.projectHint h3 {font-size:16px}
+.projectHint .badge {white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto;line-height:21px}
+.projectPath {color:var(--muted);font:13px/1.5 var(--mono);overflow-wrap:anywhere}
+.projectPath svg {vertical-align:-3px}
+.projectHint .between,.inventoryResults .between {flex-wrap:wrap;gap:8px}
+@media(max-width:600px) {.inventoryForm .fields {grid-template-columns:minmax(0,1fr)}}
+
+.composeView {min-width:0;overflow-wrap:anywhere}
+.composeView h3 {margin:20px 0 4px}
+.composeMember {border-top:1px solid var(--line);padding:14px 0; margin-top:8px}
+.composeMember summary {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto; gap:4px 12px;cursor:pointer}
+.composeMember summary b:before {content:'＋';color:var(--g);margin-right:8px}
+.composeMember[open] summary b:before {content:'−'}
+.composeMember summary small {grid-column:1/-1;line-height:1.55;color:var(--muted)}
+.composeMember .historyRow {flex-wrap:wrap;gap:6px}
+.memberLog {margin:14px 0 0;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.75 var(--mono);background:#132d28;color:#effbf8;border-radius:8px}
+@media(max-width:520px) {.composeMember summary{grid-template-columns:minmax(0,1fr)}}

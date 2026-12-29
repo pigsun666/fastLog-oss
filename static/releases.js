@@ -50,6 +50,8 @@ import {
 import { activeJoin, joinBanner, joinBlocked, joinList, recordOf } from './adoption.js';
 import { dependencyReport, elapsed } from './evidence.js';
 import { progress, expectedVersion, stagedPicker, review, resultActions } from './rollout.js';
+import { missingDocker, publishAccess } from './permissions.js';
+
 const packages = (a) => S.pkgs[a.id] || [],
   chosen = (a) => packages(a).find((x) => x.id === S.pkg);
 function releaseRail() {
@@ -94,8 +96,8 @@ export function railList() {
 // Display labels are distinct from server-side task action and state codes.
 const actions = {
   publish: '发布制品',
-  prepare: '准备候选',
-  switch: '正式切换',
+  prepare: '准备新版本',
+  switch: '发布新版',
   rollback: '退回上一版',
   restore: '恢复历史备份',
   start: '启动',
@@ -131,7 +133,7 @@ function statusData(a) {
   ];
 }
 function controls(a) {
-  if (!S.manual || !a.control || a.needs || a.candidate || ['site', 'none'].includes(a.mode))
+  if (missingDocker(a) || !S.manual || !a.control || a.needs || a.candidate || ['site', 'none'].includes(a.mode))
     return '';
   const commands = ['start', 'stop', 'restart'].filter(
     (op) => a.mode !== 'shell' || (a.scripts && a[op + 'Script'])
@@ -180,6 +182,8 @@ export function release() {
  ${head(
    esc(a.name) + ' ' + env(a),
    esc([sourceHost(a.host).name, mname(a), actor(a)].join('  /  ')),
+   B('overview:' + a.id, '应用详情', '', 'apps') +
+   (a.mode === 'compose' ? B('composeView:app:' + a.id,'项目服务与数据','','cube') : '') +
    B('joinRecords', '接入记录', '', 'folder') +
    B('history', '发布历史', '', 'history') +
      (hasOutput(a)
@@ -227,12 +231,8 @@ export function release() {
      : ''
  }
  ${
-   (!a.publish || !S.feature) && a.mode !== 'docker' && !joinBlocked(a) && a.mode !== 'none'
-     ? note(
-         (S.feature ? '此应用尚未开启发布，' : '当前已关闭业务发布，') +
-           B(S.feature ? 'edit:' + a.id : 'nav:system', '前往配置', 'link'),
-         'warn'
-       )
+   (missingDocker(a) || !a.publish || !S.feature) && !joinBlocked(a) && a.mode !== 'none'
+     ? publishAccess(a)
      : ''
  }
  ${!joinBlocked(a) && (!recordOf(a.id) || (S.feature && a.publish) || view === 'task') ? progress(a, view) : ''}
@@ -266,7 +266,7 @@ export function release() {
  <div id="error" class="error" role="alert"></div></main></div>`;
 }
 function allowed(a) {
-  return S.feature && a.publish && !a.needs && !busy() && !joinBlocked(a);
+  return !missingDocker(a) && S.feature && a.publish && !a.needs && !busy() && !joinBlocked(a);
 }
 function pickView(a) {
   let disabled = allowed(a) ? '' : 'disabled',
@@ -699,7 +699,7 @@ function taskResult(r) {
       ['目标路径', r.target],
       ['制品', r.pkg || '—'],
       ...(staged(r) && !settled ? [['原版本', r.priorVersion || '未知']] : []),
-      [r.action === 'prepare' ? '候选版本' : staged(r) ? '目标版本' : '发布版本', r.version || '—'],
+      [r.action === 'prepare' ? '待发布版本' : staged(r) ? '目标版本' : '发布版本', r.version || '—'],
       ['实测版本', r.observedVersion || '未知'],
       ['验证结果', r.health || '—'],
       ...(r.sha ? [['SHA-256', r.sha]] : []),
@@ -796,7 +796,7 @@ async function detail(id) {
       ['应用', r.name + ' · ' + r.env],
       ['任务结果', status(r)],
     ]) + taskResult(r),
-    B('history', '返回历史', 'plain', 'back') +
+    (S.page === 'overview' ? '' : B('history', '返回历史', 'plain', 'back')) +
       (r.status === 'running'
         ? B('task:' + id, '查看进度', 'primary')
         : r.canRestore && a && allowed(a)
@@ -967,18 +967,18 @@ export async function releaseAction(k, id, param) {
       return preview('', {}, 'rollback');
     case 'discardCandidate':
       return confirmBox(
-        '放弃候选版本',
+        '放弃待发布版本',
         rows([
           ['应用', a.name],
-          ['候选版本', a.candidate.version],
-        ]) + note('放弃后不能继续切换此候选，当前运行版本不变。', 'warn'),
+          ['待发布版本', a.candidate.version],
+        ]) + note('放弃后不能继续切换这个版本，当前运行版本不变。', 'warn'),
         '确认放弃',
         async () => {
           await api('/api/discard', { app: a.id, candidate: a.candidate.id });
           close();
           await refresh();
           go('release', a.id);
-          toast('候选版本已放弃');
+          toast('待发布版本已放弃');
         },
         true
       );
@@ -1007,11 +1007,13 @@ export async function releaseAction(k, id, param) {
       return track(task);
     }
     case 'backup': {
-      const r = S.tasks.find((x) => x.id === id);
-      S.active = r.app;
+      const r = await api(taskPath(id));
+      if (!r.canRestore) throw new Error('历史备份已不可用，请重新核对。');
       close();
-      return preview(id);
+      return go('release', {backup:id, app:r.app});
     }
+    case 'previewBackup':
+      return preview(id);
     case 'control':
       return control(id);
     default:

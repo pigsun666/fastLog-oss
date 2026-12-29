@@ -510,25 +510,34 @@ def _service(s, fs, app, managed, expected=None):
         raise ValueError("请使用无别名、无额外覆盖的独立 systemd 单元")
     if props.get("UnitFileState") not in {"enabled", "disabled"}:
         raise ValueError("无法核实或恢复单元开机状态")
-    if rt.get("scope") == "user" and props["UnitFileState"] == "enabled":
+    if not re.fullmatch(r"[0-9]{1,10}", props.get("MainPID", "")):
+        raise ValueError("无法确认单元主进程状态")
+    pid = int(props["MainPID"])
+    state = props.get("ActiveState")
+    if not (
+        state == "active" and pid > 1 or state in {"inactive", "failed"} and pid == 0
+    ):
+        raise ValueError("无法确认单元主进程状态")
+    # A manually started user service also dies on logout without linger.
+    # Never change the host's login policy or reinterpret a disabled unit as enabled.
+    if rt.get("scope") == "user" and (pid or props["UnitFileState"] == "enabled"):
         code, linger = fs.command(
             ["loginctl", "show-user", str(rt["uid"]), "--property=Linger", "--value"],
             timeout=10,
         )
         if code or linger.strip() != "yes":
             raise ValueError(
-                "用户单元已启用，但退出常驻条件未经确认。请由维护者检查 linger"
+                "退出登录后服务可能停止，请让维护者检查用户常驻设置（linger）"
             )
-    pid = int(props.get("MainPID", "0"))
-    state = props.get("ActiveState")
-    if not (
-        state == "active" and pid > 1 or state in {"inactive", "failed"} and pid == 0
-    ):
-        raise ValueError("无法确认单元主进程状态")
     path = fs.Path(props.get("FragmentPath", ""))
-    if not stat.S_ISREG(fs.canonical(path).st_mode):
-        raise ValueError("单元文件无效")
-    sig = native._fingerprint([rt["unit"], rt.get("uid"), str(path), fs.sha(path)])
+    try:
+        attr = fs.canonical(path)
+        if not attr or not stat.S_ISREG(attr.st_mode):
+            raise ValueError("单元文件无效")
+        signature = fs.sha(path)
+    except PermissionError:
+        raise ValueError("无法读取系统服务文件，请核对运行账号的读取权限") from None
+    sig = native._fingerprint([rt["unit"], rt.get("uid"), str(path), signature])
     if expected and expected != sig:
         raise ValueError("单元文件已发生变化")
     return dict(pid=pid, enabled=props["UnitFileState"] == "enabled", signature=sig)
@@ -627,8 +636,16 @@ def inspect(spec, host):
             )
             line(
                 "启动与恢复",
-                ("用户单元" if s.get("scope") == "user" else "系统单元")
-                + (" · 开机启用" if old["enabled"] else " · 未启用")
+                (
+                    "用户服务 · 已允许退出后常驻"
+                    if s.get("scope") == "user"
+                    else "系统服务"
+                )
+                + (
+                    " · 已设开机自启"
+                    if old["enabled"]
+                    else " · 未设开机自启，接管后保持原样"
+                )
                 if s.get("unit")
                 else "固定脚本组 · 需人工确认无额外自启源",
             )

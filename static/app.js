@@ -40,6 +40,13 @@ import {
 } from './adoption.js';
 import { quickAction, quickPage, quickValue, deploymentPage } from './quick.js';
 
+import { overviewAction, openOverview, overviewPage } from './overview.js';
+import { reviewGrant } from './permissions.js';
+
+import { inventoryAction, inventoryPage, inventoryValue, initInventory } from './discovery.js';
+
+import { composeAction } from './compose-view.js';
+
 function top() {
   const focus = ['logs', 'monitor', 'release'].includes(S.page) ? S.page : 'apps';
   return `<header><div class="brand"><i>${ic('logo', 23)}</i>FastLog <span>OSS</span></div>
@@ -62,7 +69,7 @@ function side() {
       B(
         'nav:' + k,
         t + (k === 'myApps' ? '<small>' + deploymentApps().length + '</small>' : ''),
-        'sideBtn ' + ((S.page === 'deploy' ? 'apps' : S.page) === k ? 'sel' : ''),
+        'sideBtn ' + ((S.page === 'deploy' ? 'apps' : S.page === 'overview' ? 'myApps' : S.page === 'inventory' ? 'hosts' : S.page) === k ? 'sel' : ''),
         i
       )
     )
@@ -101,7 +108,7 @@ function show(move = false) {
       : ['logs', 'monitor'].includes(p)
       ? workspace()
       : `<div class="layout">${side()}<main class="content">${banner}${
-          p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
+          p === 'inventory' ? inventoryPage() : p === 'overview' ? overviewPage() : p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
         }<div class="error" id="error" role="alert"></div></main></div>`;
   $('#app').innerHTML = top() + html;
   document.title =
@@ -111,6 +118,8 @@ function show(move = false) {
       ? S.w.editing
         ? '编辑应用'
         : '新建应用'
+      : p === 'inventory' ? '查找已有项目'
+      : p === 'overview' ? '应用详情'
       : p === 'deploy' ? '部署应用'
       : p === 'quick' ? ({publish:'接入已有项目',logs:'接入日志',status:'添加监控'})[S.quick.goal]
       : mainTabs.concat(settings).find((t) => t[0] === p)?.[1] || '应用') + ' · FastLog OSS';
@@ -131,7 +140,11 @@ async function navigate(page, id) {
   S.statusFilter = 'all';
   S.subtab = 'pending';
   if (page === 'adopt') return openJoin(id);
+  if (page === 'inventory') initInventory(id);
+  if (page === 'overview') return openOverview(id);
   if (page === 'release') {
+    const rollback = id?.rollback, backup = id?.backup;
+    if (rollback || backup) id = rollback || id.app;
     if (id && deploymentApps().some((a) => a.id === id)) S.active = id;
     S.pkg = '';
     S.plan = null;
@@ -139,7 +152,11 @@ async function navigate(page, id) {
     S.releaseError = '';
     S.run = null;
     show(true);
-    return loadRelease();
+    const seq = S.pageVersion;
+    await loadRelease();
+    if ((rollback || backup) && seq === S.pageVersion && S.view === 'pick' && S.active === id && !S.releaseError)
+      return backup ? releaseAction('previewBackup', backup) : releaseAction('rollback');
+    return;
   }
   if (page === 'logs' || page === 'monitor') return loadWorkspace(id);
   if (page === 'system' || page === 'checks') S.settingsDraft = null;
@@ -207,9 +224,13 @@ async function act(k, id, param) {
     return;
   }
   if (k === 'nav') return go(id);
-  if (k === 'log') return go('logs', id);
+  if (k === 'log') return go('logs', id === 'output' && param ? 'output:' + param : id);
   if (k === 'open') return go('release', id);
   if (admin()) {
+    if ((await composeAction(k, id, param)) !== false) return;
+    if (k === 'grant') return reviewGrant(id, param);
+    if ((await inventoryAction(k, id)) !== false) return;
+    if ((await overviewAction(k, id)) !== false) return;
     if ((await quickAction(k, id, param)) !== false) return;
     if ((await joinAction(k, id, param)) !== false) return;
     if ((await configAction(k, id, param)) !== false) return;
@@ -230,6 +251,7 @@ function change(el) {
     return;
   }
   if (admin()) {
+    if (inventoryValue(k,v) !== false) return;
     if (quickValue(k, v) !== false) return;
     if (joinValue(k, v) !== false) return;
     if (configValue(k, v, el) !== false) return;

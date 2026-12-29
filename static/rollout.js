@@ -17,11 +17,12 @@ import {
   S,
 } from './common.js';
 
+import { missingDocker } from './permissions.js';
 import { dependencyReport, policyText } from './evidence.js';
 
-const captions = { prepare: '确认准备候选版本', switch: '确认正式切换', rollback: '退回上一版' };
+const captions = { prepare: '确认准备新版本', switch: '确认发布新版', rollback: '退回上一版' };
 export const canRollback = (a) =>
-  !!(staged(a) && a.previous && !a.candidate && S.feature && a.publish && !a.needs);
+  !!(staged(a) && !missingDocker(a) && a.previous && !a.candidate && S.feature && a.publish && !a.needs);
 
 export function progress(a, view) {
   if (a.mode === 'docker' || a.mode === 'none') return '';
@@ -34,7 +35,7 @@ export function progress(a, view) {
     else if (a.candidate) n = 2;
   }
   const labels = two
-    ? ['选择版本', '预检与准备', action === 'rollback' ? '确认退回' : '确认切换', '验证与结果']
+    ? ['选择版本', '预检与准备', action === 'rollback' ? '确认退回' : '确认发布', '验证与结果']
     : ['选择制品', '预检与确认', '执行与结果'];
   return `<div class="progressHead ${two ? 'phases' : ''}">${labels
     .map(
@@ -75,7 +76,7 @@ export function expectedVersion(a) {
     input('release.version', S.expectedVersion, '例如 1.5.0', 'maxlength="96"'),
     a.version
       ? '就绪后，' + esc(a.version) + ' 应返回该版本。'
-      : '未设置版本接口，仅用于记录，运行身份由服务进程或镜像核实。'
+      : '未设置版本接口，仅用于记录，实际运行的程序由服务进程或镜像核实。'
   );
 }
 export function imagePicker(a, disabled) {
@@ -97,7 +98,7 @@ export function imagePicker(a, disabled) {
         )}
         ${expectedVersion(a)}
       </div>
-      ${note('只接收预构建镜像。准备时校验平台和回退条件，确认切换后才会重建指定服务。')}
+      ${note('只接收预构建镜像。准备时校验平台和回退条件，确认发布后才会重建指定服务。')}
     </div>
     <div class="formFoot"><small>预检不会拉取镜像。</small>${B(
       'preview',
@@ -110,7 +111,7 @@ export function imagePicker(a, disabled) {
 export function stagedPicker(a, pkg, disabled) {
   const c = a.candidate;
   if (c)
-    return `<section class="card confirmCard"><div class="bar"><h2>候选已就绪</h2>${badge(
+    return `<section class="card confirmCard"><div class="bar"><h2>新版已准备</h2>${badge(
       '等待切换',
       'green'
     )}</div>
@@ -118,16 +119,16 @@ export function stagedPicker(a, pkg, disabled) {
       ${versions(a.current || S.remote[a.id]?.version, c.version)}
       ${rows([
         ['准备任务', c.id],
-        ['候选摘要', c.sha],
+        ['新版文件摘要', c.sha],
         ['保留至', stamp(c.expires)],
       ])}
       ${dependencyReport(c.dependencyReport)}
       ${delta(a, c.changes)}
       ${note('准备完成，在线版本尚未切换。下一步将重新核对目标、业务版本和恢复条件。')}
     </div>
-    <div class="formFoot">${B('discardCandidate', '放弃候选', 'plain', 'trash', S.activeTask || a.needs ? 'disabled' : '')}${B(
+    <div class="formFoot">${B('discardCandidate', '放弃本次准备', 'plain', 'trash', S.activeTask || a.needs ? 'disabled' : '')}${B(
       'continueCandidate',
-      '预览切换',
+      '核对并发布',
       'primary',
       'next',
       disabled
@@ -148,12 +149,12 @@ export function review(a, q) {
     py = a.mode === 'python';
   const impact = prepare
     ? py
-      ? '写入独立版本目录，安装并核验候选依赖'
+      ? '写入独立版本目录，安装并核验新版本依赖'
       : '仅准备目标镜像并核对平台与镜像默认配置'
     : py
     ? '停旧进程 → 切换 current → 启动并验证'
     : '更新专用文件中的镜像摘要 → 只重建 ' + a.runtime.service + ' → 复验其余容器';
-  const confirm = prepare ? '准备候选版本' : back ? '确认退回' : '确认切换';
+  const confirm = prepare ? '准备新版本' : back ? '确认退回' : '确认发布';
   return `<section class="card confirmCard">
     <div class="bar"><h2>${captions[q.action]}</h2>${badge(
     a.env,
@@ -177,10 +178,11 @@ export function review(a, q) {
       ])}
       ${dependencyReport(q.dependencyReport)}
       ${delta(a, q.changes)}
+      ${!py ? B('composeView:app:' + a.id, '核对依赖、数据和其他容器','link','cube') : ''}
       ${diffBlock(q)}
       ${note(
         (prepare
-          ? '本次只准备候选版本，现有服务继续运行。'
+          ? '本次只准备新版本，现有服务继续运行。'
           : '单实例可能短暂停服。代码与镜像退回不会恢复数据库、上传文件和共享数据。') +
           '计划有效至 ' +
           esc(stamp(q.expires)),
@@ -207,7 +209,7 @@ export function review(a, q) {
 }
 export function resultActions(a, r) {
   if (r.status === 'success' && r.action === 'prepare' && a.candidate) {
-    return B('backPick', '稍后处理') + B('continueCandidate', '预览切换', 'primary', 'next');
+    return B('backPick', '稍后处理') + B('continueCandidate', '核对并发布', 'primary', 'next');
   }
   return (
     B('backPick', '返回控制台') +

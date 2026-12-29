@@ -36,11 +36,16 @@ jobs:
       - name: OpenSSH and SFTP
         if: ${{ github.event_name == 'push' && matrix.os == 'ubuntu-24.04' && matrix.python == '3.12' }}
         run: python tests/sshd_smoke.py --ci
+      - name: Python systemd process identity and journal
+        if: ${{ github.event_name == 'push' && matrix.os == 'ubuntu-24.04' && matrix.python == '3.12' }}
+        run: python tests/linux_systemd_ci.py --ci
       - name: Browser journey
         if: ${{ matrix.os == 'ubuntu-24.04' && matrix.python == '3.12' }}
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+          python tests/quick_browser.py
+          python tests/monitor_browser.py
           python tests/browser_flow.py
           python tests/diagnostics_browser.py
           python tests/python_browser.py

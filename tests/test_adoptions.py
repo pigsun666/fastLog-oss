@@ -540,3 +540,20 @@ def test_locate_compose_requires_grant_before_listing_services(site, monkeypatch
         r = api.command("locate", location=_location(api))
         assert r["services"][0]["ports"] == [[18080, 8080]]
         assert not api.state()["adoptions"]
+
+
+def test_state_explains_why_host_and_trial_must_be_checked_again(api):
+    api.scan()
+    assert "reviewNeeded" not in api.state()["adoptions"][0]
+    record = api.manager.records["shop"]
+    saved = record["hostFingerprint"]
+    record["hostFingerprint"] = "previous-host"
+    view = api.state()["adoptions"][0]
+    assert view["reviewNeeded"] == "host" and "hostFingerprint" not in view
+    api.preview("trial", 400)
+    record["hostFingerprint"] = saved
+    api.step("trial", "passed")
+    assert "reviewNeeded" not in api.state()["adoptions"][0]
+    api.manager.cfg.policy = {"checks": 4, "interval": 2}
+    assert api.state()["adoptions"][0]["reviewNeeded"] == "trial"
+    assert api.service.actions == ["trial"]

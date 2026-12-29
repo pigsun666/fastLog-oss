@@ -147,6 +147,31 @@ def _scope(model, target, platform):
         )
 
 
+def _check_resources(svc, container):
+    """Protect live mounts and host resources even when the YAML omits them."""
+    host = container.get("HostConfig") or {}
+    _require(
+        not container.get("Mounts")
+        and not any(
+            host.get(k)
+            for k in (
+                "Binds",
+                "Mounts",
+                "Tmpfs",
+                "Devices",
+                "Privileged",
+                "CapAdd",
+                "VolumesFrom",
+            )
+        )
+        and not any(
+            svc.get(k)
+            for k in ("configs", "secrets", "tmpfs", "provider", "use_api_socket")
+        ),
+        "目标有实际挂载、特权或外部资源，仅允许观察",
+    )
+
+
 def _effective(service, original, new):
     changed = []
     for key, field in (
@@ -495,6 +520,7 @@ def _active(p):
     _require(svc.get("image") == ref, "生效镜像与覆盖文件不一致")
     _scope(model, p.service, p.platform)
     c, others = p.containers(strict=True)
+    _check_resources(svc, c)
     _require(_state(c) == "running", "目标服务未正常运行，需先建立健康的旧版本")
     for dep, opts in (svc.get("depends_on") or {}).items():
         if opts.get("required", True):
@@ -854,6 +880,32 @@ def control(a, h, action):
             time.sleep(0.5)
 
 
+def _clean_log(line):
+    # Full URLs can contain credentials, signed paths and arbitrary query names.
+    line = re.sub(
+        r"(?i)\b[a-z][a-z0-9+.-]{0,31}://\S+|(?<!:)//\S+", "[地址已隐藏]", line
+    )
+    line = re.sub(r"\?[^\s]+", "?***", line)
+    line = re.sub(r"(?i)\bbearer\s+\S+", "Bearer ***", line)
+    line = re.sub(
+        r"""(?i)(password|passwd|token|secret|authorization|api[_-]?key|cookie|pwd)["']?\s*[:=].*""",
+        r"\1=***",
+        line,
+    )
+    return line
+
+
+def _read_logs(fs, container_id, tail, since):
+    # Both the single-service console and project view use a verified full ID.
+    _require(re.fullmatch("[a-f0-9]{64}", container_id), "请重新识别服务容器")
+    args = ["container", "logs", "--timestamps", "--tail", str(tail)]
+    if since:
+        args += ["--since", str(since) + "s"]
+    args.append(container_id)
+    text = _run(fs, args, "读取容器日志（请确认日志驱动支持）", limit=256 * 1024)
+    return "\n".join(_clean_log(line) for line in text.splitlines()[-tail:])
+
+
 def logs(a, h, tail, since):
     _require(
         type(tail) is int
@@ -865,15 +917,6 @@ def logs(a, h, tail, since):
     with Endpoint(a, h) as fs:
         p = Project(a, fs)
         c, _ = p.containers()
-        args = ["container", "logs", "--timestamps", "--tail", str(tail)]
-        if since:
-            args += ["--since", str(since) + "s"]
-        args.append(c["Id"])
-        return (
-            "["
-            + p.service
-            + " · "
-            + c["Id"][:12]
-            + "]\n"
-            + _run(fs, args, "读取容器日志（请确认日志驱动支持）", limit=256 * 1024)
+        return f"[{p.service} · {c['Id'][:12]}]\n" + _read_logs(
+            fs, c["Id"], tail, since
         )

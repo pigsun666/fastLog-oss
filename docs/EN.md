@@ -1,4 +1,4 @@
-# FastLog OSS · 0.3.2 local preview
+# FastLog OSS · 0.4.1 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -29,6 +29,12 @@ See [the phase two guide](PHASE2.md) for the isolated loopback demo. Run `python
 Native Python releases use an existing service, an immutable source archive and a separate venv for each version. Prepare locked wheels before confirming a switch. The Compose adapter pins one existing service to an image digest in a registered final override. Other services stay in place. Switching may interrupt traffic. Neither operation can undo database writes or other persistent side effects.
 
 The console reads schemas 1, 2 and 3. Review the first upgrade, keep a full independent backup, and only grant Docker access to trusted operators. Docker and journal output are administrator-only. The FastLog container itself still uses mounted logs and dedicated SSH targets for remote work.
+
+## 0.4.1 · Existing projects
+
+Use Servers → Find existing projects to inspect an approved folder and its immediate children. Optional systemd hints match the working directory of loaded system and user services. Python framework hints alone never authorize a takeover. The application name opens an overview with recorded and observed versions, history, logs and monitors. Permissions require explicit review and remain in effect until revoked.
+
+Compose project details show dependencies, mounts, images and individual container logs. Only verified single-service replacements are supported. Restoring an image leaves business data unchanged. See [Linux validation](LINUX_VALIDATION.md) for the separate logout and reboot checks.
 
 ## 0.3.2 · Guided setup
 

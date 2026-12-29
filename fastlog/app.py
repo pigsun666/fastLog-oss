@@ -10,7 +10,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, delivery, diagnostics, logs, monitor, policy
+from . import (
+    __version__,
+    compose_details,
+    delivery,
+    diagnostics,
+    discovery,
+    logs,
+    monitor,
+    policy,
+)
 from .adoptions import Adoptions
 from .auth import Sessions
 from .config import Config
@@ -238,6 +247,8 @@ def create_app(home=None, *, sample=False):
     def task(key: str, role=admin):
         return queue.history(key)
 
+    app.include_router(compose_details.router(cfg, sessions.admin_only, adoption))
+    app.include_router(discovery.router(cfg, sessions.admin_only))
     app.include_router(diagnostics.router(cfg, queue, sessions.admin_only))
     app.include_router(logs.router(cfg.current, sessions.user, sessions.download))
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

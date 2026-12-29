@@ -210,6 +210,23 @@ class Adoptions:
             onboarding=self.access.copy(),
             adoptions=[public(r) for r in self.records.values()],
         )
+        # Report the same prerequisites as eligible() without starting a
+        # connection. A change to SSH Docker access also changes the host.
+        for item in data["adoptions"]:
+            r = self.records[item["id"]]
+            if r["stage"] not in {"review", "passed", "ready"} or not r["report"]:
+                continue
+            try:
+                host = inputs.host_for(self.cfg, r["spec"])
+            except ValueError:
+                host = None
+            if not host or r.get("hostFingerprint") != inputs.signature(host):
+                item["reviewNeeded"] = "host"
+            elif r["stage"] in {"passed", "ready"} and (
+                r.get("proof") != self.proof(r)
+                or time.time() - r["trialAt"] >= 86400
+            ):
+                item["reviewNeeded"] = "trial"
         for a in data["apps"]:
             r = self.records.get(a["id"])
             if self.blocked(a):

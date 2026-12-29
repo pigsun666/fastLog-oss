@@ -121,16 +121,18 @@ def exercise(
             page.locator("#entry button").click()
             click("nav:apps", "nav")
             click("nav:system", ".sidebar")
-            enable("setting.docker")
-            click("saveSettings")
-            accept()
-            closed()
+            if image:
+                enable("setting.docker")
+                click("saveSettings")
+                accept()
+                closed()
 
             click("onboarding")
             fill("onboard.sourceRoot", source_root)
             fill("onboard.managedRoot", managed_root)
-            enable("onboard.trial")
-            enable("onboard.adopt")
+            if image:
+                enable("onboard.trial")
+                enable("onboard.adopt")
             accept()
             closed()
             expect(page.locator(".joinAccess")).to_contain_text(str(source_root))
@@ -168,17 +170,48 @@ def exercise(
                 accept()
             expect(page.locator(".joinProof")).to_be_visible(timeout=60000)
             stage("review")
+            if image:
+                click("composeView:record:" + project)
+                expect(dialog.locator(".composeView")).to_contain_text("worker")
+                expect(dialog.locator(".composeView")).to_contain_text("只更新")
+                click("close", "#modal")
+                check_runtime(original)
             expect(button(page, "joinObserve")).to_have_count(0)
             assert not state()["apps"] and not state()["monitors"]
             click("nav:myApps", ".formFoot")
             click("adopt:" + project, ".joinList")
             click("joinStep:3", ".formFoot")
+            if package:
+                expect(button(page, "joinPreview:trial")).to_be_disabled()
+                click("grant:docker:local")
+                expect(dialog).to_contain_text("其他容器")
+                accept()
+                expect(dialog.locator("#merror")).to_contain_text("勾选")
+                click("close", "#modal")
+                assert not state()["settings"].get("docker", False)
+                for grant in ["docker:local", "trial:" + project]:
+                    click("grant:" + grant)
+                    enable("grantAck")
+                    accept()
+                    closed()
+                assert not state()["onboarding"]["adopt"]
+                assert not state()["feature"]
             run("trial", "joinStep:5", "passed")
             click("joinStep:5", ".formFoot")
+            if package:
+                click("grant:adopt:" + project)
+                enable("grantAck")
+                accept()
+                closed()
+                assert not state()["feature"]
             run("prepare", "joinPreview:adopt", "ready")
             page.reload()
             run("adopt", "joinPreview:undo", "managed")
             app = application()
+            if image:
+                click("composeView:app:" + project)
+                expect(dialog.locator(".composeView")).to_contain_text("worker")
+                click("close", "#modal")
             assert app["current"] == original and not app["publish"]
             assert not app["monitor"] and not state()["monitors"]
             expect(button(page, "appLogs:" + project)).to_be_visible()
@@ -193,13 +226,27 @@ def exercise(
             accept()
             closed()
             assert application()["publish"]
-            click("nav:apps", "nav")
-            click("nav:system", ".sidebar")
-            enable("admin.feature")
-            click("saveSettings")
-            accept()
-            closed()
-            click("nav:apps", "nav")
+            if package:
+                click("grant:publish:" + project)
+                enable("grantAck")
+                accept()
+                closed()
+                assert not state()["manual"]
+                click("overview:" + project)
+                expect(page.locator(".overview")).to_contain_text(original)
+                for tab in ("logs", "watches", "settings", "history", "about"):
+                    click("overviewTab:" + tab)
+                click("overviewProbe")
+                expect(page.locator(".statLine b").nth(1)).to_have_text(original)
+                stage("managed")
+            else:
+                click("nav:apps", "nav")
+                click("nav:system", ".sidebar")
+                enable("admin.feature")
+                click("saveSettings")
+                accept()
+                closed()
+                click("nav:apps", "nav")
             click("open:" + project)
 
             if package is not None:
@@ -220,7 +267,16 @@ def exercise(
             click("adopt:" + project, ".joinBanner")
             expect(button(page, "joinPreview:undo")).to_be_disabled()
             click("open:" + project, ".formFoot")
-            click("rollback")
+            if package:
+                click("overview:" + project)
+                expect(page.locator(".overview")).to_contain_text(next_version)
+                click("overviewTab:history")
+                expect(page.locator(".overview .historyRow").first).to_contain_text("发布新版")
+                click("overviewBack:" + project)
+                expect(field(page, "plan.prod")).to_be_visible()
+                check_runtime(next_version)
+            else:
+                click("rollback")
             fill("plan.prod", project)
             click("execute")
             wait_release("rollback", original)

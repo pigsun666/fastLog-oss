@@ -1,3 +1,4 @@
+import { dockerNeeded, grantLink } from './permissions.js';
 // Configuration shortcuts use the same revisioned checks as the full editor.
 // A directory lookup is deliberately separate from creating a saved adoption.
 import {
@@ -145,7 +146,7 @@ export function deploymentPage() {
       ${
         isNew
           ? sub('静态网页可首次建站。其他类型需先在服务器上准备好对应的运行环境。')
-          : `<div class="between qShortcut"><span>${B('qOpen:auto', '不清楚，自动识别', 'link', 'search')} 仅识别 Python 和 Docker Compose</span><span>${B('adopt', '手动填写或导入接入配置', 'link', 'folder')} ${B('setup:docker', '仅管理已有容器', 'link', 'cube')}</span></div>`
+          : `<div class="between qShortcut"><span>${B('inventory', '查找已有项目', 'soft', 'search')} 按服务器和文件夹查找</span></div><div class="between qShortcut"><span>${B('qOpen:auto', '不清楚，自动识别', 'link', 'search')} 仅识别 Python 和 Docker Compose</span><span>${B('adopt', '手动填写或导入接入配置', 'link', 'folder')} ${B('setup:docker', '仅管理已有容器', 'link', 'cube')}</span></div>`
       }`
           : ''
       }
@@ -200,9 +201,11 @@ function target(q, h) {
     internalPort: 0,
     choice: '',
     demo: false,
+    hint: null,
+    unitChoice: '',
   });
 }
-function start(t, edit, appId = '') {
+function start(t, edit, appId = '', hint = null) {
   const goal = t === 'file' ? 'logs' : t === 'url' ? 'status' : 'publish';
   const mode = edit?.probe || (adoptable(t) ? 'dir' : t);
   const q = {
@@ -244,8 +247,20 @@ function start(t, edit, appId = '') {
       health: edit.health || '',
       version: edit.version || '',
     });
+  if (hint) {
+    target(q, sourceHost(hint.host));
+    q.account = hint.account;
+    q.name = hint.project.name;
+    q.path = hint.project.directory;
+    if (t === 'java') q.path += '/' + hint.project.entry;
+    q.hint = hint.project;
+  }
   S.quick = q;
   go('quick');
+}
+export function fromInventory(project, {host, account}) {
+  if (!['python','compose','java','site'].includes(project.kind)) return;
+  return start(project.kind, null, '', {project,host,account});
 }
 export function editLegacyMonitor(a) {
   start('url', a);
@@ -419,6 +434,11 @@ function entry(q) {
     );
   }
   text += hostFields(q);
+  if (q.hint) {
+    const names = q.hint.units.map(x => x.unit).join('、');
+    text += note('已从查找结果填入位置。' + esc(q.hint.note) +
+      (names ? ' 同目录的服务有 ' + esc(names) + '，请核对后手动选择启动方式。' : ''));
+  }
   if (q.mode === 'file')
     return (
       text +
@@ -431,6 +451,7 @@ function entry(q) {
   if (q.mode === 'java') return text + javaForm(q);
   if (q.mode === 'site') return text + siteForm(q);
   const o = S.onboarding;
+  const need = q.type === 'compose' && dockerNeeded(sourceHost(q.host));
   const scoped = o?.sourceRoot && q.host === o.host && q.account === o.account;
   return (
     text +
@@ -446,6 +467,7 @@ function entry(q) {
     (S.demo?.spec && (q.type === 'auto' || S.demo.spec.kind === q.type)
       ? B('qDemo', '填入本机示例', 'soft', 'terminal')
       : '') +
+    (need ? note('查看运行中的 Compose 服务需要 Docker 管理权限。' + grantLink(need, q.host), 'warn') : '') +
     (o?.sourceRoot && !scoped
       ? note('当前允许查看的是另一台主机或账号。' + B('onboarding', '核对接入权限', 'link'), 'warn')
       : '')
@@ -484,7 +506,7 @@ function explain(q) {
     ${q.mode === 'dir' ? `<p>${B('onboarding', '查看接入权限', 'link', 'shield')}</p>` : ''}
     ${guide(t, types[t][0] + ' 接入指引')}
     ${q.mode === 'dir' && q.type !== 'auto' ? joinGuide('report', '怎么看识别结果？') : ''}
-    ${q.mode === 'dir' && t !== 'python' && !S.settings.docker ? sub('要列出 Compose 项目里的程序，请先在系统与访问中授权 Docker。' + B('nav:system', '查看设置', 'link')) : ''}
+    ${q.mode === 'dir' && !q.item && t === 'auto' && dockerNeeded(sourceHost(q.host)) ? sub('只有列出 Compose 容器才需要 Docker 权限。' + grantLink(dockerNeeded(sourceHost(q.host)), q.host)) : ''}
     </aside>`;
 }
 function meta(q) {
@@ -532,6 +554,13 @@ function foundPage(q) {
       );
     else
       text += f(q, 'entry', '启动文件（用于发布）', '如 src/main.py', '请填写相对项目文件夹的路径。');
+    if (q.hint?.units.length) {
+      const choices = q.hint.units.map((u, i) => [String(i),
+        u.unit + (u.scope === 'user' ? ' · 当前用户' : ' · 系统') + (u.active ? ' · 已启动' : '')]);
+      text += field('从同一文件夹启动的服务里选择（可选）',
+        select('quick.unitChoice', [['','先不选择'], ...choices], q.unitChoice),
+        '只有核实属于这个程序后才选。稍后仍需确认能否安全接管。');
+    }
     text += sub('文件内容不能证明服务在线。请按实际启动记录核对端口和检查路径。');
   } else {
     if (!r.services.length) return text + note('这个目录暂时没有可以选择的程序。', 'warn');
@@ -588,6 +617,7 @@ function summary(q) {
             ]
           : [
               ['启动文件', q.entry],
+              ...(q.item.unit ? [['待核对的服务', q.item.unit + (q.item.scope === 'user' ? ' · 当前用户' : ' · 系统')]] : []),
               ['文件标注的版本', q.found.fileVersion || '未找到'],
             ]),
       ]) +
@@ -868,7 +898,11 @@ function draftSpec(q) {
     version: q.version.trim(),
     health: q.health.trim() || '/ready',
   };
-  if (kind === 'python') return { ...data, entry: q.entry.trim(), python: seed.python || '' };
+  if (kind === 'python') {
+    const picked = q.unitChoice !== '' && q.hint?.units[Number(q.unitChoice)];
+    return {...data, entry:q.entry.trim(), python:seed.python || '',
+      ...(picked ? {unit:picked.unit,scope:picked.scope} : {})};
+  }
   return { ...data, project: q.project, service: q.service, internalPort: q.internalPort };
 }
 const live = (q) => S.page === 'quick' && q === S.quick;
@@ -908,7 +942,7 @@ function authorize(q) {
       ['账号', q.account],
       ['允许查看', directory],
       ...(request.managedRoot ? [['演练备用目录', request.managedRoot]] : []),
-    ]) + note('这会保存允许查看的范围，包括子目录。试跑和接管仍关闭。'),
+    ]) + note('这会保存允许查看的范围，包括子目录。试运行和接管仍关闭。'),
     '允许查看并识别',
     () => pending(q, async () => {
       await api('/api/onboarding', request);
@@ -1063,6 +1097,8 @@ export function quickValue(k, v) {
   } else {
     if (key === 'path' && v !== q.path) {
       q.demo = false;
+      q.hint = null;
+      q.unitChoice = '';
       q.name = '';
       q.port = '';
       q.health = '';

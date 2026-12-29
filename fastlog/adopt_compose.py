@@ -294,26 +294,7 @@ def _check_service(spec, svc, container, image, others):
     host = container["HostConfig"]
     defaults = image["Config"]
     c._effective(svc, defaults, defaults)
-    _require(
-        not container.get("Mounts")
-        and not any(
-            host.get(k)
-            for k in (
-                "Binds",
-                "Mounts",
-                "Tmpfs",
-                "Devices",
-                "Privileged",
-                "CapAdd",
-                "VolumesFrom",
-            )
-        )
-        and not any(
-            svc.get(k)
-            for k in ("configs", "secrets", "tmpfs", "provider", "use_api_socket")
-        ),
-        "目标有实际挂载、特权或外部资源，仅允许观察",
-    )
+    c._check_resources(svc, container)
     _require(
         not any(svc.get(k) for k in ("network_mode", "pid", "ipc"))
         and host.get("NetworkMode") != "host"

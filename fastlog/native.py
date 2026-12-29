@@ -161,6 +161,10 @@ def _scripts(a, fs):
     return scripts
 
 
+class _ProcessMismatch(ValueError):
+    """The manager may have started a wrapper which has not exec'd Python yet."""
+
+
 def _state(a, fs, directory):
     """Unknown identity is never treated as stopped."""
     runtime = a["runtime"]
@@ -178,7 +182,7 @@ def _state(a, fs, directory):
         name = unit({"mode": "systemd", "unit": runtime["unit"]})
         code, out = fs.command(
             [
-                *systemctl(a,fs),
+                *systemctl(a, fs),
                 "show",
                 "--property=LoadState,ActiveState,MainPID",
                 "--",
@@ -189,14 +193,16 @@ def _state(a, fs, directory):
         props = dict(s.split("=", 1) for s in out.splitlines() if "=" in s)
         if code or props.get("LoadState") != "loaded":
             raise ValueError("无法读取指定的 systemd 服务")
-        pid = int(props.get("MainPID", "0"))
+        if not re.fullmatch(r"[0-9]{1,10}", props.get("MainPID", "")):
+            raise ValueError("无法核实 systemd 主进程状态")
+        pid = int(props["MainPID"])
         if props.get("ActiveState") in ("inactive", "failed") and pid == 0:
             return "stopped", 0
         if props.get("ActiveState") != "active" or pid <= 1:
             raise ValueError("无法核实 systemd 主进程状态")
     if fs.remote or os.path.exists("/proc/self/cmdline"):
         if pydeps.host_python(a, fs, _PROCESS, str(pid), str(directory))[0]:
-            raise ValueError(
+            raise _ProcessMismatch(
                 "主进程工作目录或解释器与当前版本不一致，请检查启动入口和 /proc 权限"
             )
     else:
@@ -211,7 +217,7 @@ def _act(a, fs, directory, action):
     if runtime["kind"] == "shell":
         argv = [_scripts(a, fs)[action]]
     else:
-        argv = systemctl(a,fs,write=True) + [
+        argv = systemctl(a, fs, write=True) + [
             action,
             "--",
             unit({"mode": "systemd", "unit": runtime["unit"]}),
@@ -222,9 +228,20 @@ def _act(a, fs, directory, action):
     expected = "running" if action == "start" else "stopped"
     until = time.monotonic() + 8
     while True:
-        state, _ = _state(a, fs, directory)
-        if state == expected:
-            return state
+        try:
+            state, _ = _state(a, fs, directory)
+        except _ProcessMismatch:
+            # Type=simple and Type=exec can return before bin/run has replaced
+            # itself. Recheck identity only, never replay start or stop a stranger.
+            if (
+                action != "start"
+                or runtime["kind"] != "systemd"
+                or time.monotonic() >= until
+            ):
+                raise
+        else:
+            if state == expected:
+                return state
         if time.monotonic() > until:
             raise RuntimeError("服务状态未达到预期，请核实启动结果")
         time.sleep(0.3)
@@ -319,9 +336,10 @@ def prepare(a, h, plan, path, work, key, note):
                 a, fs, directory, env, packages, clean, note, report, tags
             )
         except (OSError, ValueError) as exc:
-            if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or str(
-                exc
-            ) == "目标文件系统空间不足":
+            if (
+                getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT)
+                or str(exc) == "目标文件系统空间不足"
+            ):
                 raise pydeps.DependencyError(report, "disk") from exc
             raise
         manifest = dict(

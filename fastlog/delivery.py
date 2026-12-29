@@ -94,6 +94,8 @@ def output(a, h, tail, since):
             if user_scope(a):
                 systemctl(a, fs)
             args = [
+                "env",
+                "LC_ALL=C.UTF-8",
                 "journalctl",
                 *(["--user"] if user_scope(a) else []),
                 "--no-pager",
@@ -112,6 +114,23 @@ def output(a, h, tail, since):
         code, data = fs.command(args, limit=512 * 1024)
         if code:
             raise ValueError("日志不可读，请检查日志驱动、单元和目标账号权限")
+        if a["mode"] != "docker":
+            # journalctl may exit successfully with only a diagnostic on stderr.
+            # short-iso data always has a timestamp; never treat application text
+            # mentioning these messages as a permission error.
+            lines = data.splitlines()
+            if any(
+                line.startswith(
+                    (
+                        "No journal files were opened due to insufficient permissions",
+                        "Failed to open journal: Permission denied",
+                    )
+                )
+                for line in lines
+            ):
+                raise ValueError("当前账号没有读取服务日志的权限，请联系服务器管理员")
+            if any(line.startswith("No journal files were found") for line in lines):
+                raise ValueError("没有找到可读的系统日志，请检查日志保存方式与账号权限")
         return data
 
 

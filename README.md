@@ -2,7 +2,7 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.3.2 本地测试版** · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.4.1 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
 
 ## 第一次接入
 
@@ -19,11 +19,18 @@
 
 第一次使用可打开[接入指引](static/guide.html)或[使用说明](docs/QUICK_START.md)。在表单旁打开指引，会保留已填内容。
 
+## 查看已有项目
+
+- 在「配置中心 → 服务器与账号」选「查找已有项目」。给出项目文件夹后，FastLog 只检查本层与下一层。可选核对 Linux 系统服务和当前账号的用户服务。识别出框架或服务同目录后，还需人工核对启动方式。
+- 在「我的应用」点击名称，查看登记版本、实测版本、发布记录、日志、监控与设置。检查一次不会添加持续监控。
+- Compose 的「项目服务与数据」展示项目内的容器、依赖、镜像、挂载和日志。接管和发布仍限制为已核实的单个无状态服务。
+- 试运行和发布页面直接显示缺少的权限。全局开关会影响其他已授权的应用或主机。核对范围后逐项确认，授权会持续生效。
+
 ## 从现有服务开始
 
 在 macOS 双击 [Demo-Adoption.command](Demo-Adoption.command)，Linux 可运行 `sh Demo-Adoption.command`。选 1 体验 Python 订单 API，选 2 体验带独立 worker 的 Compose 项目。Python 只看状态和日志无需 Docker。试跑和 Compose 演练需要本机 Docker 与[相应的试验镜像](docs/ADOPTION.md)。终端会显示临时地址、管理员口令、原服务版本地址和发布目标。
 
-登录后自动进入本机示例，先核对并保存允许查看的目录。要试跑或使用 Compose 时，再在「配置中心 → 系统与访问」启用 Docker 管理。依次体验识别、核对、隔离试跑、同版本接管，再单独授权发布。发布控制台可准备候选、切换和回退。退回接入基线后可在接入记录中撤销接管。
+登录后自动进入本机示例，先核对并保存允许查看的目录。要试运行或使用 Compose 时，按页面提示核对 Docker 管理授权。依次体验识别、核对、隔离试跑、同版本接管，再单独授权发布。发布控制台可准备新版本、发布和回退。退回接管时的版本后，可在接入记录中恢复原来的管理方式。
 
 只对可核实、单实例、无状态的 HTTP 服务开放正式接管。无需修改现有域名、代理和业务站点。试跑使用无外网临时容器，结果留存，容器自动清理。按 Ctrl+C 退出后清理本次演练。已有 v1/v2 实例首次接管会先备份并启用 v3，升级和交还请参阅[测试指南](docs/ADOPTION.md)。
 

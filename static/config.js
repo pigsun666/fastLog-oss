@@ -151,14 +151,14 @@ export function appRows() {
     filtered()
       .map(
         (a) =>
-          `<div class="gridRow">${appName(a)}<div>${env(a)}</div><div>${mname(
+          `<div class="gridRow"><div><button type="button" class="ovLink" data-act="overview:${esc(a.id)}" aria-label="应用详情 · ${esc(a.name)}">${appName(a)}</button></div><div>${env(a)}</div><div>${mname(
             a
           )}</div><div class="hostText">${esc(a.probe === 'url' ? a.url : sourceHost(a.host).name)}</div><div>${
             a.needs
               ? badge('待核实', 'amber')
               : a.publish
                 ? a.candidate
-                  ? badge('候选已就绪', 'green')
+                  ? badge('新版已准备', 'green')
                   : esc(a.current || '尚未发布')
                 : badge('未启用')
           }</div><div class="tools rowActions">${B('edit:' + a.id, '编辑', 'link')}${B(
@@ -947,7 +947,8 @@ function extraApps(id) {
         ],
         ['独立启停', !a.control ? '未授权' : !S.manual ? '已配置，全局关闭' : '已授权'],
       ]),
-    B('edit:' + id, '编辑', '', 'edit') +
+    B('overview:' + id, '应用详情', '', 'apps') +
+      B('edit:' + id, '编辑', '', 'edit') +
       B('appLogs:' + id, '关联日志', '', 'logs') +
       B('qMonitor:' + id, '添加监控', '', 'pulse') +
       (names.length ? B('nav:checks', '监控设置', '', 'config') : '') +
@@ -963,13 +964,13 @@ function editPermissions(a) {
   for (const k of ['management', 'current', 'needs', 'candidate', 'previous', 'running', 'rev'])
     delete item[k];
   modal(
-    '受管应用权限 · ' + a.name,
+    '应用权限 · ' + a.name,
     rows([
       ['应用 ID', a.id],
       ['目标主机', sourceHost(a.host).name + ' / ' + a.account],
       ['受管入口', mname(a) + ' · ' + actor(a)],
     ]) +
-      note('服务入口与基线由接入记录保护。发布和独立启停分别受全局与应用授权控制。') +
+      note('接入记录会保留原来的启动方式和版本。发布和独立启停分别受全局与应用授权控制。') +
       toggle(
         'w.publish',
         a.publish,
@@ -1328,7 +1329,7 @@ export function configuration() {
                   : sourceHost(x.host).name + ' · ' + x.path + ' · ' + x.pattern + ' · ' + x.encoding
               )}</small></div></div><div class="tools">${
                 h
-                  ? B('diagnostics:' + x.id, '检测环境', 'link', 'pulse')
+                  ? (['Linux', 'macOS'].includes(x.os) ? B('inventory:' + x.id, '查找已有项目', 'link', 'search') : '') + B('diagnostics:' + x.id, '检测环境', 'link', 'pulse')
                   : B('log:' + x.id, '查看日志', 'link', 'logs')
               }${
                 x.transport === 'local'

@@ -1,3 +1,24 @@
+# FastLog OSS v0.4.1 本地验收记录
+
+本次基于 `7ae55a9`，按 v0.3.3、v0.4.0、v0.4.1 三个阶段开发，合并为一个测试包。使用 macOS 上的临时实例、随机回环端口、隔离的 Linux 测试容器和随机命名的 Compose 项目。未接入生产版本、云服务器或已有业务站点。
+
+| 范围 | 结果 |
+| --- | --- |
+| 综合检查 | macOS、Python 3.12 全量 319 项通过。Ruff 与前端模块语法检查通过。FastAPI 测试客户端仍报告一条 httpx 弃用提醒 |
+| v0.3.3 接入和应用详情 | Chromium 实测授权范围、未勾选时拒绝、取消不生效、逐项确认、实测版本、关联日志和独立监控、发布记录和从详情预览退回。演练期间独立启停保持关闭 |
+| Python 订单 API | 使用临时进程、独立虚拟环境与本机试验镜像。接管 1.4.2，准备新版时原服务保持 1.4.2，发布后 1.5.0，回退后 1.4.2，再交还原启动方式。另测故障版本自动恢复 |
+| v0.4.0 项目查找 | 测试 4 种项目、脚本提示、同目录多类型、目录切换取消与确认、范围与读取上限、链接、权限不足、敏感内容和过期授权。通过本机 Paramiko SFTP 协议测试，systemd 同目录关联用受控响应 |
+| Linux 专项 | 禁用外网、无主机挂载、普通用户、只读根文件系统的 Python 3.12 容器中，发现、日志、启动、接管及 Compose 相关的 116 项测试通过。与 macOS 有重叠，不累加。新增过期结果提示后又在 macOS 全量复验 |
+| v0.4.1 Compose 浏览器 | 真实 Docker Desktop 项目。服务清单、分别读取 API 和 worker 日志、接入前后查看影响、准备、切换 3.12 → 3.13、退回 3.12、交还后原声明恢复，worker 未重启。多副本日志选择和跨服务拒绝使用模拟容器数据 |
+| 真实 Compose 恢复 | 连续两次运行 `tests/compose_smoke.py --api`，持续 503 后旧镜像均恢复，接口重新返回 200。另跑 `tests/adopt_compose_smoke.py` 核对登记模式、失败恢复、worker、SQLite 及示例订单。此前高负荷并发测试中偶发失败的单一原因仍未确定 |
+| 兼容检查 | 旧版站点首次发布、配置历史、Python 发布与自动恢复、诊断页、日志和独立监控浏览器回归通过。检查应用详情和查找页在 390 与 1360 像素下无页面横向溢出 |
+
+复验入口为 `tests/quick_browser.py`、`tests/adoption_browser.py`、`tests/compose_browser.py` 和 `tests/adoption_compose_browser.py`。需 Playwright、Chromium 和[演练依赖](ADOPTION.md)。浏览器与 Docker 脚本独立于 pytest，使用临时配置，执行结束自动清理演练项目。
+
+本轮没有对真实 Linux 主机断开 SSH、退出登录或重启，没有启动实际 Windows WinSW、Java 业务，也没有运行 GitHub 托管任务。Linux 专机验证步骤和判断标准见 [Linux 服务验收](LINUX_VALIDATION.md)。未验证的启动器和数据边界保留只读识别能力。
+
+---
+
 # FastLog OSS v0.3.2 本地验收记录
 
 基于 v0.3.1 的 `dfad9f6`。本轮使用 macOS、Python 3.12、Chromium、本机临时实例和隔离的 Docker 示例。未连接云服务器，未操作生产工程或现有站点。
