@@ -182,7 +182,7 @@ class Stages:
                     raise ValueError("相同项目有待核实的历史操作")
         return result
 
-    def preview(self, a, h, p, actor, rev):
+    def preview(self, a, h, p, actor, rev, *, plans=None):
         q = self.q
         action = p.get("action")
         if action not in ("prepare", "switch", "rollback"):
@@ -202,6 +202,8 @@ class Stages:
                 raise ValueError("请先准备有效的候选版本")
             if action == "rollback" and not last:
                 raise ValueError("没有可用的上一版")
+            if action == "rollback" and "fromTask" in p and p["fromTask"] != last["id"]:
+                raise ValueError("最近一次发布已经改变，请重新核对回退目标")
             if action == "prepare" and a["mode"] == "python":
                 pkg, path = q.packages.select(a, p.get("package"), q.limit())
                 if pkg.get("github") and a.get("version") and not p.get("version"):
@@ -290,9 +292,11 @@ class Stages:
                             pkg["github"] = record["github"]
                         break
             q.prune()
-            if len(q.plans) >= 64:
+            if plans is None:
+                plans = q.plans
+            if len(plans) >= 64:
                 raise HTTPException(429, "已有过多待确认计划")
-            q.plans[key] = dict(
+            plans[key] = dict(
                 app=a["id"],
                 action=action,
                 rev=rev,

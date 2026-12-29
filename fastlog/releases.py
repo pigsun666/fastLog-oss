@@ -12,6 +12,7 @@ from datetime import datetime
 from fastapi import HTTPException
 
 from . import delivery, engine, file_backups, monitor
+from .batches import Batches
 from .packages import Packages, fingerprint, supplementary
 from .retention import cleanup
 from .schema import V2, local, lookup
@@ -83,6 +84,7 @@ class Releases:
         self.version_plans = {}
         self.file_plans = {}
         self.stages = Stages(self)
+        self.batches = Batches(self)
         self.thread = None
         cfg.guard = self.guard
         cfg.cleanup = lambda apply, settings: cleanup(self, apply, settings)
@@ -102,6 +104,7 @@ class Releases:
                 t["steps"].append(dict(at=now(), message=t["detail"]))
                 write_json(file, t)
             self.tasks[t["id"]] = t
+        self.batches.recover()
 
     def guard(self, new):
         if hasattr(self, "adoption"):
@@ -123,8 +126,11 @@ class Releases:
                             a.get(k) != updated.get(k)
                             for k in ("version", "probe", "port", "health")
                         )
-                        or (a.get("delivery") or {}).get("dependencies")
-                        != (updated.get("delivery") or {}).get("dependencies")
+                        or any(
+                            (a.get("delivery") or {}).get(k)
+                            != (updated.get("delivery") or {}).get(k)
+                            for k in ("dependencies", "project_dir")
+                        )
                         or h != target
                     ):
                         raise ValueError("请先切换或放弃已准备好的候选版本")
@@ -272,7 +278,7 @@ class Releases:
             return self.stages.preview(a, h, p, actor, rev)
         return self._legacy_preview(p, actor)
 
-    def _legacy_preview(self, p, actor):
+    def _legacy_preview(self, p, actor, *, shared=None, plans=None):
         with self.lock:
             rev = self.cfg.rev()
             self.cfg.ensure(rev)
@@ -295,6 +301,8 @@ class Releases:
                 pkg = dict(
                     name=path.name, sha=previous["backupSha"], version=version, id=""
                 )
+            elif shared is not None:
+                pkg, path = shared
             else:
                 pkg, path = self.packages.select(a, p.get("package"), self.limit())
             self.prune()
@@ -341,9 +349,11 @@ class Releases:
             if restore and file_backups.source(self.tasks.get(restore), a, h) != path:
                 raise ValueError("备份已变化，请重新预览")
             if not missing:
-                if len(self.plans) >= 64:
+                if plans is None:
+                    plans = self.plans
+                if len(plans) >= 64:
                     raise HTTPException(429, "已有过多待确认计划，请稍后再试")
-                self.plans[ident] = dict(
+                plans[ident] = dict(
                     app=a["id"],
                     rev=rev,
                     session=actor["session"],
@@ -390,36 +400,43 @@ class Releases:
                 raise HTTPException(409, "预览已失效，请重新预检")
             if plan["task"]:
                 return self.history(plan["task"])
-            self.cfg.ensure(plan["rev"])
-            a, h = self.load(plan["app"])
-            if plan.get("action"):
-                if plan["action"] != "prepare":
-                    confirmation(a, p)
-                self.stages.ensure_source(a, h, plan)
-                return self.start(a, h, actor, plan["action"], plan)
-            confirmation(a, p)
-            if a["mode"] == "shell" and p.get("ack") is not True:
-                raise ValueError("须确认由脚本负责恢复")
-            file_backups.validate(plan, a, h, self.tasks)
-            if (
-                not plan["backup"]
-                and not plan["snapshot"]
-                and fingerprint(plan["path"]) != plan["pkg"]["sha"]
-            ) or read_check(a, h, restoring=bool(plan["backup"]))[
-                "fingerprint"
-            ] != plan["signature"]:
-                raise HTTPException(409, "制品或目标已变化，请重新生成预览")
-            self.cfg.ensure(plan["rev"])
-            if plan["expires"] <= time.time():
-                raise HTTPException(409, "预览已过期")
-            action = (
-                "snapshot"
-                if plan["snapshot"]
-                else "restore"
-                if plan["backup"]
-                else "publish"
-            )
+            a, h, action = self.authorize(plan, p)
             return self.start(a, h, actor, action, plan)
+
+    def authorize(self, plan, p):
+        """Recheck a server-owned preview under the single-writer lock."""
+        if plan["expires"] <= time.time():
+            raise HTTPException(409, "预览已过期")
+        self.cfg.ensure(plan["rev"])
+        a, h = self.load(plan["app"])
+        if plan.get("action"):
+            if plan["action"] != "prepare":
+                confirmation(a, p)
+            self.stages.ensure_source(a, h, plan)
+            return a, h, plan["action"]
+        confirmation(a, p)
+        if a["mode"] == "shell" and p.get("ack") is not True:
+            raise ValueError("须确认由脚本负责恢复")
+        file_backups.validate(plan, a, h, self.tasks)
+        if (
+            not plan["backup"]
+            and not plan["snapshot"]
+            and fingerprint(plan["path"]) != plan["pkg"]["sha"]
+        ) or read_check(a, h, restoring=bool(plan["backup"]))[
+            "fingerprint"
+        ] != plan["signature"]:
+            raise HTTPException(409, "制品或目标已变化，请重新生成预览")
+        self.cfg.ensure(plan["rev"])
+        if plan["expires"] <= time.time():
+            raise HTTPException(409, "预览已过期")
+        action = (
+            "snapshot"
+            if plan["snapshot"]
+            else "restore"
+            if plan["backup"]
+            else "publish"
+        )
+        return a, h, action
 
     def control(self, p, actor):
         with self.lock:
@@ -441,7 +458,7 @@ class Releases:
         write_json(self.store.tasks / (t["id"] + ".json"), t)
         self.tasks[t["id"]] = deepcopy(t)
 
-    def start(self, a, h, actor, action, plan):
+    def create_task(self, a, h, actor, action, plan, **metadata):
         key = uid()
         pkg = plan.get("pkg", {})
         t = dict(
@@ -472,6 +489,7 @@ class Releases:
             mode=a["mode"],
             sourceTask=plan.get("backup") or "",
             entry=plan.get("entry", ""),
+            **metadata,
         )
         if pkg.get("github"):
             t["github"] = pkg["github"]
@@ -489,6 +507,11 @@ class Releases:
         self.cfg.busy = key
         if plan:
             plan["task"] = key
+        return t
+
+    def start(self, a, h, actor, action, plan):
+        t = self.create_task(a, h, actor, action, plan)
+        key = t["id"]
         self.thread = threading.Thread(
             target=self.run, args=(a, h, t, plan), name="release-" + key, daemon=False
         )
@@ -641,7 +664,8 @@ class Releases:
             evidence(t["detail"])
             with self.lock:
                 self.persist(t)
-                self.cfg.busy = ""
+                if not t.get("batchId"):
+                    self.cfg.busy = ""
                 plan.pop("files", None)
                 self.cfg.refresh()
 

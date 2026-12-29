@@ -1,4 +1,4 @@
-# FastLog OSS · 0.7.0 local preview
+# FastLog OSS · 0.8.0 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -21,6 +21,14 @@ On Windows, use `py -3.12 -m venv .venv`, `.venv\Scripts\python.exe` and `script
 
 See the [installation guide](INSTALL.md), [release rehearsal](TESTING.md) and [operations guide](OPERATIONS.md).
 
+
+## Rolling out to multiple targets
+
+Register each deployment as its own application. Under **发布控制台**, choose the first application and click **分批更新**. Select 2–12 targets in the same environment using the same deployment method. Sites and service-managed JARs reuse the first application's package. Each Python or Compose target needs its own matching prepared release.
+
+Approve the first target, verify the result, then preview and approve each subsequent group of 1–5 targets. Updates run one at a time. A failure stops further targets. Use **分批记录** to return to the rollout, stop after the current target or preview recovery for a single target. Completed targets stay on their updated versions until individually restored. Traffic routing and shared data are outside the rollout.
+
+For an isolated three-site exercise on a native host, run `python scripts/demo_batches.py` and open both local addresses printed in the terminal. The second page reads each deployed homepage every four seconds.
 
 ## Backups and recovery
 

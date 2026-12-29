@@ -47,10 +47,11 @@ import { inventoryAction, inventoryPage, inventoryValue, initInventory } from '.
 
 import { caddyAction, caddyPage, caddyValue, initCaddy } from './caddy.js';
 import { backupAction, backupPage, backupValue, openBackups } from './backups.js';
+import { openBatches, batchPage, batchAction, batchValue } from './batches.js';
 import { composeAction } from './compose-view.js';
 
 function top() {
-  const focus = ['logs', 'monitor', 'release'].includes(S.page) ? S.page : 'apps';
+  const focus = S.page === 'batches' ? 'release' : ['logs', 'monitor', 'release'].includes(S.page) ? S.page : 'apps';
   return `<header><div class="brand"><i>${ic('logo', 23)}</i>FastLog <span>OSS</span></div>
  <nav>${mainTabs
    .filter(([k]) => admin() || k === 'logs' || k === 'monitor')
@@ -106,6 +107,8 @@ function show(move = false) {
       ? joinPage()
       : p === 'wizard'
       ? wizard()
+      : p === 'batches'
+      ? batchPage()
       : p === 'release'
       ? release()
       : ['logs', 'monitor'].includes(p)
@@ -121,7 +124,7 @@ function show(move = false) {
       ? S.w.editing
         ? '编辑应用'
         : '新建应用'
-      : p === 'caddy' ? '查看 Caddy 域名'
+      : p === 'batches' ? '分批更新' : p === 'caddy' ? '查看 Caddy 域名'
       : p === 'inventory' ? '查找已有项目'
       : p === 'overview' ? '应用详情'
       : p === 'deploy' ? '部署应用'
@@ -143,6 +146,8 @@ async function navigate(page, id) {
   S.filter = '全部环境';
   S.statusFilter = 'all';
   S.subtab = 'pending';
+  if (page === 'batches') return openBatches(id);
+  S.batch = null;
   if (page === 'adopt') return openJoin(id);
   if (page === 'caddy') initCaddy(id);
   else S.caddy = null;
@@ -151,7 +156,7 @@ async function navigate(page, id) {
   if (page === 'inventory') initInventory(id);
   if (page === 'overview') return openOverview(id);
   if (page === 'release') {
-    const rollback = id?.rollback, backup = id?.backup;
+    const rollback = id?.rollback, backup = id?.backup, fromTask = id?.fromTask;
     if (rollback || backup) id = rollback || id.app;
     if (id && deploymentApps().some((a) => a.id === id)) S.active = id;
     S.pkg = '';
@@ -163,7 +168,7 @@ async function navigate(page, id) {
     const seq = S.pageVersion;
     await loadRelease();
     if ((rollback || backup) && seq === S.pageVersion && S.view === 'pick' && S.active === id && !S.releaseError)
-      return backup ? releaseAction('previewBackup', backup) : releaseAction('rollback');
+      return backup ? releaseAction('previewBackup', backup) : releaseAction('rollback', fromTask);
     return;
   }
   if (page === 'logs' || page === 'monitor') return loadWorkspace(id);
@@ -237,6 +242,7 @@ async function act(k, id, param) {
   if (admin()) {
     if ((await composeAction(k, id, param)) !== false) return;
     if (k === 'grant') return reviewGrant(id, param);
+    if ((await batchAction(k, id)) !== false) return;
     if ((await backupAction(k, id)) !== false) return;
     if ((await caddyAction(k, id)) !== false) return;
     if ((await inventoryAction(k, id)) !== false) return;
@@ -261,6 +267,7 @@ function change(el) {
     return;
   }
   if (admin()) {
+    if (batchValue(k,v) !== false) return;
     if (backupValue(k,v) !== false) return;
     if (caddyValue(k,v) !== false) return;
     if (inventoryValue(k,v) !== false) return;

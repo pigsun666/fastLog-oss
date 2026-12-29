@@ -1313,7 +1313,8 @@ export function configuration() {
       head(
         h ? '服务器与账号' : '日志来源',
         h
-          ? '运行位置为 ' + localLabel() + '，其他 Linux 主机通过 SSH 连接。'
+          ? '运行位置为 ' + localLabel() + '，其他 Linux 主机通过 SSH 连接。' +
+            (S.batchRelease ? joinGuide('release','多台服务器怎么更新') : '')
           : '独立添加日志来源，无需开启业务发布。',
         (h && S.caddyView ? B('caddy', '查看 Caddy 域名', '', 'branch') : '') +
         B(h ? 'addHost' : 'qGoal:logs', h ? '添加服务器' : '接入日志', 'primary', 'plus')
@@ -1327,7 +1328,8 @@ export function configuration() {
                 20
               )}</span><div><b>${esc(x.name)}</b><small>${esc(
                 h
-                  ? x.os + ' · ' + x.ip + ' · ' + x.accounts.join(' / ')
+                  ? x.os + ' · ' + x.ip + ' · ' + x.accounts.join(' / ') +
+                    (S.batchRelease ? ' · ' + deploymentApps().filter(a => a.host === x.id).length + ' 个部署应用' : '')
                   : sourceHost(x.host).name + ' · ' + x.path + ' · ' + x.pattern + ' · ' + x.encoding
               )}</small></div></div><div class="tools">${
                 h

@@ -1,0 +1,153 @@
+.batches {
+  max-width: 1160px;
+  overflow-wrap: anywhere;
+}
+.batches .sectionHead, .batches .bar, .pickFoot .tools { flex-wrap: wrap; }
+.batches .sectionHead .tools { flex-shrink: 1; }
+.batchGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(305px, 32%);
+  align-items: start;
+  gap: 22px;
+}
+.batches > .notice { margin-bottom: 18px; }
+.batchGrid p, .batchHistory p, .batchText span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.batchGrid small {
+  color: var(--muted);
+  font-weight: 450;
+  font-size: 12px;
+}
+.batchGrid code {
+  display: block;
+  color: var(--muted);
+  font: 12px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+.batchChoice, .batchRow, .batchHistory, .batchMore {
+  border-top: 1px solid var(--line);
+  padding: 17px 23px;
+}
+.batchChoice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  cursor: pointer;
+}
+.batchChoice > svg { color: var(--g); }
+.batchChoice.picked {
+  background: #f2faf6;
+  box-shadow: inset 3px 0 var(--g);
+}
+.batchChoice:not(.blocked):hover { background: #ecf7f1; }
+.batchChoice:first-of-type, .batchChoice.blocked { cursor: default; }
+.batchChoice.blocked { color: var(--muted); }
+.batchChoice + .bar { padding: 24px 23px 15px; border-top: 1px solid var(--line); }
+.batchChoice + .bar p { margin-top: 4px; }
+.batchText { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.batchText b { font-size: 15px; }
+.batchHelp { padding: 0 23px 20px; }
+.batchHelp p { margin-bottom: 8px; }
+.batchHelp button + button { margin-left: 15px; }
+.batches summary {
+  color: var(--g);
+  font-size: 13px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.batchMore { background: var(--light); }
+.batchMore[open] summary { margin-bottom: 14px; }
+.batchMore .batchChoice { padding-inline: 0; }
+.batchSide { display: grid; gap: 15px; padding: 22px; }
+.batchSide > * { min-width: 0; }
+.batchSide .field, .batchSide .notice { margin: 0; }
+.batchSide > small { text-align: center; }
+.batchSide > .btn { width: 100%; }
+.batchSide > .btn + .btn { margin-top: -8px; }
+.batchArtifact {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #eef7f3;
+  font-size: 13px;
+  color: #42685b;
+}
+.batchArtifact strong {
+  display: block;
+  color: var(--deep);
+  margin: 4px 0;
+  font: 650 22px/1.35 var(--mono);
+}
+.batchArtifact summary { font-size: 12px; margin-top: 6px; }
+.batchArtifact code { margin-top: 8px; }
+.batchSteps { list-style: none; padding: 0; margin: 3px 0 0; }
+.batchSteps li {
+  display: grid;
+  grid-template-columns: 12px auto 1fr;
+  gap: 10px;
+  align-items: baseline;
+  position: relative;
+  padding-bottom: 16px;
+  font-size: 13px;
+  color: var(--body);
+}
+.batchSteps li::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c8dfd5;
+  justify-self: center;
+}
+.batchSteps li:first-child::before { background: var(--g); }
+.batchSteps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 19px;
+  height: calc(100% - 16px);
+  border-left: 1px solid #bed9cc;
+}
+.batchSteps li:last-child { padding-bottom: 0; }
+.batchSteps span { color: var(--muted); }
+.batchRowHead, .batchMeter, .batchHistory {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.batchMeter { padding: 0 23px 18px; color: var(--muted); font-size: 13px; }
+.batchMeter div { flex: 1; display: flex; gap: 4px; }
+.batchMeter i { height: 7px; flex: 1; background: #e1e8e6; border-radius: 2px; }
+.batchMeter .running, .batchMeter .selected { background: #4883bc; }
+.batchMeter .success { background: var(--g); }
+.batchMeter .failed, .batchMeter .interrupted { background: #bf6339; }
+.batchBand {
+  background: #f3f6f5;
+  padding: 8px 23px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #4f6760;
+  border-top: 1px solid var(--line);
+}
+.batchRow.nextRow { box-shadow: inset 3px 0 #4883bc; }
+.batchRow p, .batchRow .tools, .batchChecks { margin-top: 6px; }
+.batchRow p.attention { color: #a04526; }
+.batchChecks summary { margin-bottom: 5px; }
+.batchHistory > div { flex: 1; min-width: 0; }
+@media (max-width: 780px) {
+  .batchGrid { grid-template-columns: minmax(0,1fr); gap: 14px; }
+  .batchSide { padding: 18px; }
+  .batchChoice, .batchChoice + .bar, .batchRow, .batchMore, .batchHistory, .batchBand {
+    padding-inline: 16px;
+  }
+  .batchChoice, .batchHistory { gap: 10px; flex-wrap: wrap; }
+  .batchText { min-width: 145px; }
+  .batchHistory > div { flex-basis: 100%; }
+  .batchRowHead { flex-wrap: wrap; gap: 6px; }
+  .batches .tools, .batches .sectionHead .tools { flex-wrap: wrap; max-width: 100%; }
+  .batchMeter { padding: 0 16px 14px; }
+  .batchMeter div { gap: 2px; }
+}

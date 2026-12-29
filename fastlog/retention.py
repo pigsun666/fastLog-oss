@@ -45,6 +45,8 @@ def cleanup(queue, apply, settings, *, inventory=None):
     cutoff = time.time()
     protected = {p["pkg"]["id"] for p in queue.plans.values() if not p["task"]}
     backups = {p["backup"] for p in queue.plans.values() if not p["task"]}
+    if hasattr(queue, "batches"):
+        protected.update(queue.batches.packages())
     tasks = list(reversed(queue.tasks.values()))
     for task in tasks:
         if (

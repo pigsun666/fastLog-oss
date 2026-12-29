@@ -24,6 +24,8 @@ class Selection(schema.Model):
 
 def _references(queue):
     held = {p["backup"] for p in queue.plans.values() if not p["task"]}
+    if hasattr(queue, "batches"):
+        held.update(queue.batches.backups())
     for task in queue.tasks.values():
         if task["status"] == "running" or (
             task["recovery"] == "manual" and not task.get("resolved")

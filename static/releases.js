@@ -174,7 +174,7 @@ export function release() {
     return `<main class="workspace">${head(
       '发布控制台',
       '接入已有的服务或站点，完成配置后再选择制品。',
-      B('nav:deploy', '部署应用', 'primary', 'plus')
+      (S.batchRelease ? B('batchHistory','分批记录','','host') : '') + B('nav:deploy', '部署应用', 'primary', 'plus')
     )}${joinList() || '<section class="card empty">尚未配置应用</section>'}<div class="error" id="error" role="alert"></div></main>`;
   return `<div class="layout releaseLayout">${releaseRail()}<main class="content releaseContent"><div class="mobilePick">${select(
     'appPick',
@@ -189,6 +189,7 @@ export function release() {
    (a.mode === 'compose' ? B('composeView:app:' + a.id,'项目服务与数据','','cube') : '') +
    B('joinRecords', '接入记录', '', 'folder') +
    (S.backupCenter && ['site','systemd','win'].includes(a.mode) ? B('fileCenter:' + a.id, '备份与恢复', '', 'save') : '') +
+   (S.batchRelease ? B('batchHistory', '分批记录', '', 'host') : '') +
    B('history', '发布历史', '', 'history') +
      (hasOutput(a)
        ? B(
@@ -344,11 +345,12 @@ function pickView(a) {
    a.mode === 'python'
      ? '独立环境 · ' + esc(a.delivery.dependencies.lock)
      : '存档名 · ' + esc(a.filename)
- }</span>${prim(
+ }</span><div class="tools">${S.batchRelease && ['site','win','systemd'].includes(a.mode)
+    ? B('newBatch','分批更新','','host', p && !S.uploading ? disabled : 'disabled') : ''}${prim(
     'preview',
     a.mode === 'python' ? '发布预检' : '预检并预览',
     p && !S.uploading ? disabled : 'disabled'
-  )}</div></section>
+  )}</div></div></section>
  <p class="footnote">${ic(
    'shield',
    16
@@ -545,7 +547,7 @@ async function supply() {
   }
   return preview('', contents);
 }
-async function preview(backup = '', files = {}, action = 'prepare') {
+async function preview(backup = '', files = {}, action = 'prepare', fromTask) {
   const a = current(),
     seq = S.pageVersion,
     entry = S.entry || '';
@@ -571,7 +573,7 @@ async function preview(backup = '', files = {}, action = 'prepare') {
                 }
               : action === 'switch'
               ? { candidate: a.candidate.id }
-              : {}),
+              : { fromTask }),
           }
         : backup
         ? { backup, rev:S.rev }
@@ -743,7 +745,7 @@ function taskView(a, r) {
   )}</h2>${badge(r.id, r.status === 'success' ? 'green' : '')}</div>
  <div class="pad compact">${
    running ? loader('任务正在执行，离开此页面不会取消任务。') : ''
- }${taskResult(r)}</div>
+ }${r.batchId ? B('batchDetail:' + r.batchId, '分批更新 · 第 ' + r.batchWave + ' 批 · 查看全部目标', 'link','host') : ''}${taskResult(r)}</div>
  <div class="formFoot">${B('history', '查看历史', 'plain', 'history')}<div class="tools">${
     running
       ? B('task:' + r.id, '刷新进度', '', 'reset')
@@ -802,7 +804,7 @@ async function history() {
         (r) =>
           `<div class="historyRow"><div><b>${esc(r.name)} · ${actions[r.action]} · ${esc(
             r.pkg
-          )}</b>${githubLine(r.github)}<small>${esc(stamp(r.stamp))} · ${esc(r.host)} · ${esc(r.id)}</small></div>${B(
+          )}</b>${r.batchId ? B('batchDetail:' + r.batchId,'第 ' + r.batchWave + ' 批','link','host') : ''}${githubLine(r.github)}<small>${esc(stamp(r.stamp))} · ${esc(r.host)} · ${esc(r.id)}</small></div>${B(
             'detail:' + r.id,
             status(r) + ic('right', 14),
             'link'
@@ -997,7 +999,7 @@ export async function releaseAction(k, id, param) {
     case 'continueCandidate':
       return preview('', {}, 'switch');
     case 'rollback':
-      return preview('', {}, 'rollback');
+      return preview('', {}, 'rollback', id);
     case 'discardCandidate':
       return confirmBox(
         '放弃待发布版本',

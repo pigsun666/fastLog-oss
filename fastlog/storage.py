@@ -93,6 +93,7 @@ class Storage:
             "data",
             "logs",
             "data/tasks",
+            "data/batches",
             "data/packages",
             "data/work",
             "config/history",

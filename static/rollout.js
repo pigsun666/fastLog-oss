@@ -129,13 +129,13 @@ export function stagedPicker(a, pkg, disabled) {
       ${delta(a, c.changes)}
       ${note('准备完成，在线版本尚未切换。下一步将重新核对目标、业务版本和恢复条件。')}
     </div>
-    <div class="formFoot">${B('discardCandidate', '放弃本次准备', 'plain', 'trash', S.activeTask || a.needs ? 'disabled' : '')}${B(
+    <div class="formFoot">${B('discardCandidate', '放弃本次准备', 'plain', 'trash', S.activeTask || a.needs ? 'disabled' : '')}<div class="tools">${S.batchRelease ? B('newBatch','分批更新','','host',disabled) : ''}${B(
       'continueCandidate',
       '核对并发布',
       'primary',
       'next',
       disabled
-    )}</div></section>`;
+    )}</div></div></section>`;
   const prior = a.previous
     ? `<div class="card rollbackInfo"><div><b>可退回版本 · ${esc(a.previous.version)}</b>
     <small>${a.mode === 'python' ? '原目录与虚拟环境' : '本机旧镜像'} · ${esc(

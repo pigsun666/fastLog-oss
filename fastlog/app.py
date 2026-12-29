@@ -70,6 +70,7 @@ def create_app(home=None, *, sample=False):
     app.state.sessions = sessions
     app.state.adoption = adoption
     app.include_router(adoption.router(sessions))
+    app.include_router(queue.batches.router(sessions))
     app.include_router(github.router(queue, sessions))
     app.include_router(caddy.router(cfg, sessions))
     app.include_router(config_backups.router(cfg, sessions))
@@ -164,6 +165,7 @@ def create_app(home=None, *, sample=False):
                 data["githubImport"] = True
                 data["caddyView"] = True
                 data["backupCenter"] = True
+                data["batchRelease"] = True
                 adoption.state(data)
                 if demo := getattr(app.state, "demo", None):
                     data["demo"] = demo
