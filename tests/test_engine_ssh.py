@@ -32,6 +32,8 @@ def target(tmp_path, monkeypatch):
         return root.joinpath(*suffix.parts)
 
     def command(argv):
+        if argv[:3] == ["mountpoint", "-q", "--"]:
+            return (0 if argv[3] == state.get("mount") else 32), ""
         if argv[:2] == ["test", "-w"]:
             return (0 if resolve(argv[2]).exists() else 1), ""
         if argv[:3] == ["df", "-Pk", "--"]:
@@ -98,6 +100,14 @@ def target(tmp_path, monkeypatch):
                 handle.readfile = resolve(path).open("rb")
             return handle
 
+        def remove(self, path):
+            resolve(path).unlink()
+            return paramiko.SFTP_OK
+
+        def rmdir(self, path):
+            resolve(path).rmdir()
+            return paramiko.SFTP_OK
+
         def mkdir(self, path, attr):
             resolve(path).mkdir()
             return paramiko.SFTP_OK
@@ -116,7 +126,7 @@ def target(tmp_path, monkeypatch):
             return paramiko.SFTP_OK
 
     def connect(host, account):
-        assert host == HOST and account == "deploy"
+        assert all(host[k] == v for k, v in HOST.items()) and account == "deploy"
         client_sock, server_sock = socket.socketpair()
         transport = paramiko.Transport(server_sock)
         servers.append(transport)
@@ -206,3 +216,70 @@ def test_remote_jar_upload_verified_before_stop(target, tmp_path, corrupt):
         assert state["actions"] == ["stop", "start"]
         assert live.read_bytes() == pkg.read_bytes()
         assert (root / "app.jar.backup-r").read_bytes() == b"old"
+
+
+@pytest.mark.parametrize("mode", ["site", "systemd"])
+def test_remote_snapshot_and_restore_require_same_host_and_checked_staging(
+    target, tmp_path, mode
+):
+    root, state = target
+    name = "web app" if mode == "site" else "app.jar"
+    app = dict(mode=mode, account="deploy", path="/test/" + name, unit="demo.service")
+    site = mode == "site"
+    if site:
+        (root / name).mkdir()
+    live = root / name / "index.html" if site else root / name
+    live.write_bytes(b"previous")
+    checks = engine.check(app, HOST)
+    key = checks["hostKey"]
+    assert len(key) == 64
+    with pytest.raises(engine.DeployError, match="身份"):
+        engine.snapshot(
+            app,
+            HOST,
+            "ignored",
+            print,
+            signature=checks["fingerprint"],
+            host_key="other",
+        )
+    backup = engine.snapshot(
+        app, HOST, "origin", print, signature=checks["fingerprint"], host_key=key
+    )
+    assert backup == "/test/" + name + ".backup-origin"
+    assert not state["actions"] and state["active"]
+    live.write_bytes(b"current")
+    with pytest.raises(ValueError, match="身份"):
+        engine.backup_info(app, HOST, backup, host_key="other")
+    data = engine.backup_info(app, HOST, backup, live=True, host_key=key)
+    assert data["hostKey"] == key and data["files"] == 1 and data["bytes"] == 8
+    assert data["liveSha"] != data["sha"]
+
+    def restore(task, host_key):
+        return engine.restore(
+            app,
+            HOST,
+            backup,
+            tmp_path,
+            task,
+            print,
+            lambda: None,
+            expected=data["sha"],
+            live_sha=data["liveSha"],
+            host_key=host_key,
+        )
+
+    with pytest.raises(engine.DeployError, match="身份"):
+        restore("changed", "different")
+    state["break_hash"] = True
+    with pytest.raises(engine.DeployError, match="暂存") as exc:
+        restore("bad", key)
+    assert exc.value.recovery == "unchanged"
+    assert not state["actions"] and live.read_bytes() == b"current"
+    state["break_hash"] = False
+    other = restore("ok", key)
+    assert other == "/test/" + name + ".backup-ok"
+    assert live.read_bytes() == b"previous"
+    assert engine.backup_info(app, HOST, backup)["sha"] == data["sha"]
+    assert engine.backup_info(app, HOST, other)["sha"] == data["liveSha"]
+    assert state["actions"] == ([] if site else ["stop", "start"])
+    assert not (tmp_path / "candidate").exists()

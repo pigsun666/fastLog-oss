@@ -35,7 +35,8 @@ export function progress(a, view) {
     else if (view === 'plan') n = action === 'prepare' ? 1 : 2;
     else if (a.candidate) n = 2;
   }
-  const labels = two
+  const labels = action === 'snapshot' ? ['选择应用','确认范围','备份与结果'] :
+    action === 'restore' || S.plan?.backup ? ['选择备份','预览与确认','恢复与结果'] : two
     ? ['选择版本', '预检与准备', action === 'rollback' ? '确认退回' : '确认发布', '验证与结果']
     : ['选择制品', '预检与确认', '执行与结果'];
   return `<div class="progressHead ${two ? 'phases' : ''}">${labels

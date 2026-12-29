@@ -8,11 +8,10 @@ import threading
 import time
 from copy import deepcopy
 from datetime import datetime
-from pathlib import Path
 
 from fastapi import HTTPException
 
-from . import delivery, engine, monitor
+from . import delivery, engine, file_backups, monitor
 from .packages import Packages, fingerprint, supplementary
 from .retention import cleanup
 from .schema import V2, local, lookup
@@ -66,8 +65,8 @@ def confirmation(a, p):
         raise ValueError("请输入生产应用 ID 确认")
 
 
-def read_check(a, h):
-    result = engine.check(a, h)
+def read_check(a, h, *, restoring=False):
+    result = engine.check(a, h, restoring=True) if restoring else engine.check(a, h)
     if a["mode"] in ("win", "systemd") and result["state"] != "running":
         raise ValueError("服务当前未运行，禁止直接发布")
     return result
@@ -82,6 +81,7 @@ class Releases:
         self.tasks = {}
         self.plans = {}
         self.version_plans = {}
+        self.file_plans = {}
         self.stages = Stages(self)
         self.thread = None
         cfg.guard = self.guard
@@ -219,32 +219,19 @@ class Releases:
             a, _ = self.load(key)
             return self.packages.upload(a, file, self.limit(), actor)
 
-    def restore_path(self, t, a, h):
-        if not (
-            t
-            and self.success(t, a)
-            and matches(t, a, h)
-            and h["os"] == "Windows"
-            and h["transport"] == "local"
-            and t.get("backupSha")
-            and t["backup"] == t["target"] + ".backup-" + t["id"]
-        ):
-            return None
-        path = Path(t["backup"])
-        if path.is_symlink() or not path.exists() or path.resolve() != path:
-            return None
-        return path
-
     def view(self, t):
         copy = deepcopy(t)
         copy.pop("_baseline", None)
         copy.pop("_intended", None)
         copy.pop("_destination", None)
+        copy.pop("backupOwner", None)
+        copy.pop("backupHostKey", None)
         copy["canRestore"] = False
         if t.get("backupSha"):
             try:
                 a = lookup(self.cfg.doc["apps"], t["app"])
-                copy["canRestore"] = bool(self.restore_path(t, a, local()))
+                h = lookup(self.cfg.current()["hosts"], a["host"])
+                copy["canRestore"] = bool(file_backups.source(t, a, h))
             except ValueError:
                 pass
         return copy
@@ -258,6 +245,9 @@ class Releases:
             return {"tasks": [self.view(t) for t in reversed(self.tasks.values())]}
 
     def prune(self):
+        self.file_plans = {
+            k: p for k, p in self.file_plans.items() if p["expires"] > time.time()
+        }
         self.version_plans = {
             k: p for k, p in self.version_plans.items() if p["expires"] > time.time()
         }
@@ -268,6 +258,16 @@ class Releases:
             rev = self.cfg.rev()
             self.cfg.ensure(rev)
             a, h = self.load(p.get("app"))
+            if "backup" in p or p.get("action") == "snapshot":
+                if a["mode"] not in file_backups.MODES:
+                    raise ValueError(
+                        "只有静态网页和系统服务管理的 JAR 可备份和恢复文件"
+                    )
+                allowed = {"app", "backup"} if "backup" in p else {"app", "action"}
+                if (set(p) - {"rev"}) != allowed or (
+                    "backup" in p and not isinstance(p["backup"], str)
+                ):
+                    raise ValueError("请只选择一条备份或一个应用")
         if a["mode"] in V2:
             return self.stages.preview(a, h, p, actor, rev)
         return self._legacy_preview(p, actor)
@@ -278,9 +278,17 @@ class Releases:
             self.cfg.ensure(rev)
             a, h = self.load(p.get("app"))
             restore = p.get("backup")
-            if restore:
+            snapshot = p.get("action") == "snapshot"
+            if snapshot or "backup" in p:
+                self.cfg.ensure(p.get("rev", rev))
+                if a["mode"] not in file_backups.MODES:
+                    raise ValueError("应用类型已变化，请重新预览")
+            if snapshot:
+                path = None
+                pkg = dict(name="", sha="", version=self.last(a, h), id="")
+            elif "backup" in p:
                 previous = self.tasks.get(restore)
-                path = self.restore_path(previous, a, h)
+                path = file_backups.source(previous, a, h)
                 if not path:
                     raise ValueError("此目标没有可用的历史备份")
                 version = previous["priorVersion"] or "备份 " + restore[-8:]
@@ -290,31 +298,48 @@ class Releases:
             else:
                 pkg, path = self.packages.select(a, p.get("package"), self.limit())
             self.prune()
-        checks = read_check(a, h)
+        checks = read_check(a, h, restoring=bool(restore))
+        if snapshot and checks["first_actual"]:
+            raise ValueError("当前站点不存在，无法先保留原文件")
         warnings = checks["warnings"]
         detail = checks["checks"]
         changes = None
-        missing = [] if restore else checks["missing"]
+        missing = [] if restore or snapshot else checks["missing"]
         files = supplementary(p.get("files", {}), missing)
         missing = [name for name in missing if name not in files]
         entry = p.get("entry", "")
-        if restore:
-            if fingerprint(path) != pkg["sha"]:
-                raise ValueError("备份内容已变化，不能恢复")
-            warnings.append("将使用完整历史备份，保留项随备份一起恢复")
+        info = {}
+        if snapshot or restore:
+            detail = [x for x in detail if not x.startswith("保留项检查完成")]
+        if snapshot:
+            detail.append("只创建同级副本，在线文件和服务保持原样")
+        elif restore:
+            info = file_backups.inspect(a, h, previous, live=True)
+            if info["hostKey"] != checks["hostKey"]:
+                raise ValueError("目标主机已变更，请重新核对")
+            changes = info["changes"]
+            if not checks["first_actual"]:
+                warnings.append("先备份当前内容，再切换并验证。原备份仍会保留。")
+            if a["mode"] == "site" and not checks["first_actual"]:
+                warnings.append(
+                    "整个网站目录将被替换，上传文件和环境配置也会恢复到备份时的状态。"
+                )
         elif a["mode"] == "site":
             if not entry and len(pkg["entries"]) == 1:
                 entry = pkg["entries"][0]
             if entry not in pkg["entries"]:
                 raise ValueError("请先选择站点入口")
             changes = engine.site_changes(a, h, path, entry)
-        if a["probe"] != "http":
-            warnings.append("未配置 HTTP 检查，发布不验证应用级健康")
-        detail.append("SHA-256 已核对 · " + pkg["sha"])
+        if not snapshot:
+            if a["probe"] != "http":
+                warnings.append("未配置 HTTP 检查，不验证应用级健康")
+            detail.append("SHA-256 已核对 · " + pkg["sha"])
         ident = uid()
         expires = int(time.time()) + 600
         with self.lock:
             self.cfg.ensure(rev)
+            if restore and file_backups.source(self.tasks.get(restore), a, h) != path:
+                raise ValueError("备份已变化，请重新预览")
             if not missing:
                 if len(self.plans) >= 64:
                     raise HTTPException(429, "已有过多待确认计划，请稍后再试")
@@ -328,6 +353,9 @@ class Releases:
                     entry=entry,
                     files=files,
                     backup=restore,
+                    snapshot=snapshot,
+                    liveSha=info.get("liveSha"),
+                    hostKey=checks.get("hostKey", ""),
                     signature=checks["fingerprint"],
                     task="",
                 )
@@ -337,6 +365,16 @@ class Releases:
             target=engine.target(a),
             version=pkg["version"],
             github=pkg.get("github"),
+            snapshot=snapshot,
+            backupInfo=dict(
+                stamp=previous["stamp"],
+                bytes=info["bytes"],
+                files=info["files"],
+                version=previous["priorVersion"],
+                reason=previous["action"],
+            )
+            if restore
+            else None,
             checks=detail,
             warnings=warnings,
             first=checks["first_actual"],
@@ -362,17 +400,26 @@ class Releases:
             confirmation(a, p)
             if a["mode"] == "shell" and p.get("ack") is not True:
                 raise ValueError("须确认由脚本负责恢复")
+            file_backups.validate(plan, a, h, self.tasks)
             if (
-                fingerprint(plan["path"]) != plan["pkg"]["sha"]
-                or read_check(a, h)["fingerprint"] != plan["signature"]
-            ):
+                not plan["backup"]
+                and not plan["snapshot"]
+                and fingerprint(plan["path"]) != plan["pkg"]["sha"]
+            ) or read_check(a, h, restoring=bool(plan["backup"]))[
+                "fingerprint"
+            ] != plan["signature"]:
                 raise HTTPException(409, "制品或目标已变化，请重新生成预览")
             self.cfg.ensure(plan["rev"])
             if plan["expires"] <= time.time():
                 raise HTTPException(409, "预览已过期")
-            return self.start(
-                a, h, actor, "restore" if plan["backup"] else "publish", plan
+            action = (
+                "snapshot"
+                if plan["snapshot"]
+                else "restore"
+                if plan["backup"]
+                else "publish"
             )
+            return self.start(a, h, actor, action, plan)
 
     def control(self, p, actor):
         with self.lock:
@@ -500,19 +547,41 @@ class Releases:
                 raise ValueError("配置文件已变化")
             if plan.get("action"):
                 detail = self.stages.run(a, h, t, plan, note)
+            elif plan.get("snapshot"):
+                t["backup"] = engine.snapshot(
+                    a,
+                    h,
+                    t["id"],
+                    note,
+                    signature=plan["signature"],
+                    host_key=plan["hostKey"],
+                )
+                file_backups.record(t, a, h, plan["hostKey"])
+                detail = "已创建并核对备份，在线文件未改动"
             elif plan:
                 work = self.store.work / t["id"]
                 work.mkdir(mode=0o700)
+                file_backups.validate(plan, a, h, self.tasks)
                 if (
-                    fingerprint(plan["path"]) != t["sha"]
-                    or read_check(a, h)["fingerprint"] != plan["signature"]
-                ):
+                    not plan["backup"] and fingerprint(plan["path"]) != t["sha"]
+                ) or read_check(a, h, restoring=bool(plan["backup"]))[
+                    "fingerprint"
+                ] != plan["signature"]:
                     raise ValueError("目标状态或制品已变化")
                 note("制品摘要及目标状态一致")
                 touched = True
                 if plan["backup"]:
                     backup = engine.restore(
-                        a, h, plan["path"], work, t["id"], note, verify
+                        a,
+                        h,
+                        plan["path"],
+                        work,
+                        t["id"],
+                        note,
+                        verify,
+                        expected=t["sha"],
+                        live_sha=plan["liveSha"],
+                        host_key=plan["hostKey"],
                     )
                 else:
                     backup = engine.deploy(
@@ -525,10 +594,11 @@ class Releases:
                         plan["files"],
                         note,
                         verify,
+                        host_key=plan["hostKey"],
                     )
                 t["backup"] = backup
-                if backup and h["os"] == "Windows":
-                    t["backupSha"] = fingerprint(Path(backup))
+                if backup:
+                    file_backups.record(t, a, h, plan["hostKey"])
                 if not plan["backup"]:
                     self.packages.promote(plan["pkg"])
                 detail = (
@@ -547,6 +617,12 @@ class Releases:
                     "stopped": "已停止",
                 }.get(state, "未配置状态验证")
             t.update(status="success", detail=detail)
+        except HTTPException as exc:
+            t.update(
+                status="failed",
+                detail=safe(exc.detail),
+                recovery="manual" if touched else "unchanged",
+            )
         except engine.DeployError as exc:
             t.update(
                 status="failed",

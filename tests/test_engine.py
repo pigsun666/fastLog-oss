@@ -259,9 +259,9 @@ def test_windows_site_history_is_exact_and_requires_matching_target(root):
     (live / "one.txt").write_bytes(b"one")
     package = make_zip(root, {"index.html": b"v2"})
     backup = Path(release(root, app, package, host=WINDOWS))
-    with pytest.raises(engine.DeployError, match="Windows"):
+    with pytest.raises(engine.DeployError, match="备份摘要"):
         engine.restore(app, LOCAL, backup, work(root, "no"), "no", print, lambda: None)
-    with pytest.raises(engine.DeployError, match="Windows"):
+    with pytest.raises(engine.DeployError, match="同一目标"):
         engine.restore(
             app, WINDOWS, root, work(root, "bad"), "bad", print, lambda: None
         )

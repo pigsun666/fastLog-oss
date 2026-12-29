@@ -1300,8 +1300,8 @@ const settingFields = [
   ['max_mb', '单个制品上限（MB）'],
   ['staged_days', '待发布制品（天）'],
   ['published_days', '已发布制品（天）'],
-  ['keep', '每个应用至少保留（个）'],
-  ['backup_days', '本机备份（天）'],
+  ['keep', '各应用发布包、各类备份至少保留（最低 2 份）'],
+  ['backup_days', '配置和文件备份（天）'],
   ['work_hours', '临时工作文件（小时）'],
   ['output_days', '任务输出（天）'],
 ];
@@ -1350,7 +1350,8 @@ export function configuration() {
   }
   if (p === 'audit')
     return (
-      head('配置历史', '查看配置差异与影响范围，可以将上一个应用版本恢复为草稿。') +
+      head('配置历史', '这里可以把单个应用的旧设置恢复为草稿。整份设置请在「备份与恢复」中查看。',
+        S.backupCenter ? B('nav:backups','备份与恢复','','save') : '') +
       `<section class="card pad">${
         S.audit
           .map(
@@ -1413,7 +1414,7 @@ export function configuration() {
    'admin.feature',
    d.feature,
    '业务发布',
-   '允许上传制品、预检、发布和恢复。仅在应用也开启发布时生效。'
+   '允许上传、发布、应用文件备份、恢复和清理。仅在应用也开启发布时生效。'
  )}
  ${toggle(
    'admin.manual',
@@ -1689,7 +1690,7 @@ async function cleanup() {
     rows([
       ['待清理文件', r.count + ' 个'],
       ['占用空间', size(r.bytes)],
-    ]) + note('按已生效的保留期限清理过期文件。删除后不可恢复。', 'warn'),
+    ]) + note('只清理过期发布包、临时文件与任务输出。配置和应用备份需在「备份与恢复」中单独清理。删除后不可恢复。', 'warn'),
     '确认清理',
     async () => {
       const result = await config('cleanup');

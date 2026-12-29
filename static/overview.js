@@ -8,7 +8,7 @@ import { canRollback } from './rollout.js';
 
 const names = {about:'概览', history:'发布记录', logs:'日志', watches:'监控', settings:'设置'};
 const actions = {prepare:'准备新版本', switch:'发布新版', publish:'发布', rollback:'退回上一版',
-  restore:'恢复备份', start:'启动', stop:'停止', restart:'重启'};
+  snapshot:'备份当前文件', restore:'恢复备份', start:'启动', stop:'停止', restart:'重启'};
 const statuses = {success:'成功', failed:'失败', interrupted:'已中断', running:'进行中'};
 const history = (tasks) => tasks.map(t =>
   `<div class="historyRow"><div><b>${esc(actions[t.action] || t.action)} · ${esc(t.version || t.pkg || '未记录版本')}</b>

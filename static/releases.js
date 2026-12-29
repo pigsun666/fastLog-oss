@@ -101,6 +101,7 @@ const actions = {
   prepare: '准备新版本',
   switch: '发布新版',
   rollback: '退回上一版',
+  snapshot: '备份当前文件',
   restore: '恢复历史备份',
   start: '启动',
   stop: '停止',
@@ -187,6 +188,7 @@ export function release() {
    B('overview:' + a.id, '应用详情', '', 'apps') +
    (a.mode === 'compose' ? B('composeView:app:' + a.id,'项目服务与数据','','cube') : '') +
    B('joinRecords', '接入记录', '', 'folder') +
+   (S.backupCenter && ['site','systemd','win'].includes(a.mode) ? B('fileCenter:' + a.id, '备份与恢复', '', 'save') : '') +
    B('history', '发布历史', '', 'history') +
      (hasOutput(a)
        ? B(
@@ -454,15 +456,19 @@ function planView(a) {
   const summary = [
     ['部署目标', a.name + ' / ' + a.env + ' / ' + sourceHost(a.host).name + ' / ' + a.account],
     ...(q.backup
-      ? [['备份来源', q.backup]]
+      ? [['在线路径', q.target], ['备份时间', stamp(q.backupInfo?.stamp)], ['备份版本', q.backupInfo?.version || '当时未登记版本'],
+         ['恢复内容', q.backupInfo ? q.backupInfo.files + ' 个文件 · ' + size(q.backupInfo.bytes) : '完整备份'],
+         ['来源任务', q.backup]]
       : [
           ['制品', p.name + ' · ' + size(p.size)],
           ...githubRows(q.github),
           ['SHA-256', p.sha],
           ['存档名', a.filename],
         ]),
-    ['在线路径', q.target],
-    ...(site
+    ...(!q.backup ? [['在线路径', q.target]] : []),
+    ...(site && q.backup
+      ? [['恢复范围', '整个网页目录，包含当时的保留文件和目录']]
+      : site
       ? [
           ['站点入口', q.entry || '自动识别'],
           [
@@ -479,7 +485,7 @@ function planView(a) {
     [
       '执行动作',
       site
-        ? '组装候选目录 → 切换站点 → 检查入口'
+        ? q.backup ? q.first ? '核对备份 → 在原位置重建并检查' : '核对备份 → 备份当前目录 → 恢复并检查' : '组装候选目录 → 切换站点 → 检查入口'
         : shell
         ? '传至交接目录 → 执行更新脚本 → 验证'
         : '校验及备份 → 停服 → 替换 JAR → 启动 → 验证',
@@ -488,15 +494,18 @@ function planView(a) {
       '应用检查',
       probeText(a) + (a.probe === 'none' ? ' · 应用健康未验证' : ' · 等待 ' + a.timeout + ' 秒'),
     ],
-    ['失败处理', recovery({ ...a, first: q.first })],
+    ['失败处理', q.backup && q.first ? '隔离新目录，保留原备份' : recovery({ ...a, first: q.first })],
   ];
   return `<section class="card confirmCard"><div class="bar"><h2>${
     q.backup ? '恢复确认单' : '发布确认单'
-  }</h2>${badge(q.version || '预检结果', 'blue')}</div>
+  }</h2>${badge(q.backup ? '已核对备份' : q.version || '预检结果', 'blue')}</div>
  <div class="pad compact">${
    a.env === '生产' ? note('生产环境 · 请核对主机与应用 ID，确认维护时间。', 'warn') : ''
  }
- ${diffBlock(q)}${rows(summary)}${changes(q.changes)}
+ ${q.backup ? diffBlock({warnings:q.warnings}) + rows(summary.slice(0,5)) + changes(q.changes) +
+    '<details class="diff"><summary>查看检查结果与恢复步骤</summary>' +
+    rows(summary.slice(5)) + diffBlock({checks:q.checks}) + '</details>' :
+    diffBlock(q) + rows(summary) + changes(q.changes)}
  ${
    missing.length
      ? note('首次建站需要下列环境文件。文件总大小不得超过 2 MiB，重新预检后才能发布。', 'warn') +
@@ -516,7 +525,7 @@ function planView(a) {
          ? field('输入应用 ID 以确认 · ' + esc(a.id), input('plan.prod', q.prod, '请输入 ' + a.id))
          : '')
  }
- </div><div class="formFoot">${B('backPick', '返回选择制品', 'plain', 'back')}${
+ </div><div class="formFoot">${q.backup ? B('fileCenter:' + a.id, '取消恢复', 'plain', 'back') : B('backPick', '返回选择制品', 'plain', 'back')}${
     missing.length
       ? B('supply', '补传并重新预检', 'primary', 'upload')
       : B('execute', q.backup ? '确认恢复' : '确认发布', 'primary', 'release')
@@ -565,7 +574,7 @@ async function preview(backup = '', files = {}, action = 'prepare') {
               : {}),
           }
         : backup
-        ? { backup }
+        ? { backup, rev:S.rev }
         : { package: S.pkg, entry, files }),
     });
     if (seq !== S.pageVersion) return;
@@ -712,12 +721,15 @@ function taskResult(r) {
       ['制品', r.pkg || '—'],
       ...githubRows(r.github),
       ...(staged(r) && !settled ? [['原版本', r.priorVersion || '未知']] : []),
-      [r.action === 'prepare' ? '待发布版本' : staged(r) ? '目标版本' : '发布版本', r.version || '—'],
+      [r.action === 'prepare' ? '待发布版本' : r.action === 'snapshot' ? '备份时的版本' : staged(r) ? '目标版本' : '发布版本', r.version || '—'],
       ['实测版本', r.observedVersion || '未知'],
       ['验证结果', r.health || '—'],
       ...(r.sha ? [['SHA-256', r.sha]] : []),
       ['恢复结果', outcomes[r.recovery] || '—'],
-      ['备份参考', r.backup || '—'],
+      ...(r.sourceTask && r.action === 'restore' ? [['来源任务', r.sourceTask]] : []),
+      ['备份位置', r.backup || '—'],
+      ...(r.backupRemoved ? [['清理时间', stamp(r.backupRemoved)]] : r.backupSha ?
+        [['备份内容', r.backupFiles ? r.backupFiles + ' 个文件 · ' + size(r.backupBytes) : '完整备份'],['备份校验值',r.backupSha]] : []),
       ['人工核实', r.resolved ? stamp(r.resolvedAt) + ' · ' + r.resolved : '—'],
     ]) +
     dependencyReport(r.dependencyReport) +
@@ -737,6 +749,8 @@ function taskView(a, r) {
       ? B('task:' + r.id, '刷新进度', '', 'reset')
       : a.needs
       ? B('resolve', '核实现场', 'primary', 'shield')
+      : S.backupCenter && ['restore','snapshot'].includes(r.action)
+      ? B('fileCenter:' + a.id, '返回备份与恢复', 'primary', 'save')
       : managed(a)
       ? resultActions(a, r)
       : B('backPick', '返回制品列表') + B('openLogs', '查看应用日志', 'primary', 'logs')
@@ -1026,7 +1040,9 @@ export async function releaseAction(k, id, param) {
       return track(task);
     }
     case 'backup': {
+      const page = S.pageVersion, origin = S.backupView;
       const r = await api(taskPath(id));
+      if (page !== S.pageVersion || origin !== S.backupView) return;
       if (!r.canRestore) throw new Error('历史备份已不可用，请重新核对。');
       close();
       return go('release', {backup:id, app:r.app});

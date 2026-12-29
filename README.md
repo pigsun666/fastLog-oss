@@ -2,7 +2,7 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.6.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.7.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
 
 ## 第一次接入
 
@@ -18,6 +18,12 @@
 只有部署需要选择项目类型。填网址只会添加监控，不会创建应用。保存部署设置后可以跳过日志和监控，以后在「我的应用」右侧点「…」再关联。发布时的验证独立执行。
 
 第一次使用可打开[接入指引](static/guide.html)或[使用说明](docs/QUICK_START.md)。在表单旁打开指引，会保留已填内容。
+
+## 备份与恢复
+
+管理员进入 **配置中心 → 备份与恢复**。改设置前用「控制台配置」留一份登记清单。更新网页或系统服务管理的 JAR 前，用「应用文件」保存当前内容。恢复之前先看差异，确认后会保留被替换的那一份。可在原位置重建已丢失的网页目录。
+
+文件备份支持本机 Windows、Linux、macOS 静态网页，以及 Windows 服务和 Linux systemd 的 JAR，支持 SSH 管理的 Linux 目标。Python 和 Compose 继续用版本退回。备份保存在原机器上，整机故障需要另备异地副本。[简单操作](docs/QUICK_START.md#备份与恢复) · [保留规则和适用范围](docs/OPERATIONS.md#备份与恢复)
 
 ## 查看 Caddy 域名
 

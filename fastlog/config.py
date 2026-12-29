@@ -90,6 +90,7 @@ class Config:
         self.history = store.home / "config" / "history"
         self.busy = ""
         self.access_revision = b""
+        self.restore_revision = b""
         self.policy_file = store.config.parent / "health-policy.json"
         self.policy = policy.read(self.policy_file)
         self.refresh = lambda: None
@@ -154,6 +155,7 @@ class Config:
     def rev(self):
         h = hashlib.sha256(self.accepted)
         h.update(self.access_revision)
+        h.update(self.restore_revision)
         h.update(repr(sorted(self.policy.items())).encode())
         for content in (
             self.disk(),
@@ -369,7 +371,7 @@ class Config:
             )
         return result
 
-    def commit(self, new, actor, result, rev, external):
+    def commit(self, new, actor, result, rev, external, *, restore_from=""):
         self.ensure(rev, external)
         self.guard(new)
         old = self.doc
@@ -391,6 +393,9 @@ class Config:
             diff=result["diff"],
             affected=[x for x in result["checks"] if x.startswith("影响应用")],
         )
+        if restore_from:
+            record["text"] = "恢复控制台配置 · " + record["text"]
+            record["restoredFrom"] = restore_from
         if len(previous) == 1:
             record["snap"] = previous[0]
         before = self.disk()
@@ -413,6 +418,10 @@ class Config:
             log.unlink(missing_ok=True)
             raise
         self.accepted = body
+        if restore_from:
+            # A restored document can be byte-for-byte identical to an old
+            # revision. Never revive outstanding confirmations from that time.
+            self.restore_revision = uid().encode()
         self.install(new)
         if self.draft.exists() and read_json(self.draft).get("id") in modified(
             old, new, "apps"

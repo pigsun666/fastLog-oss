@@ -509,3 +509,46 @@
   .caddyLabels { display: none; }
   .caddyRow > div:last-child { background: var(--light); padding: 8px 12px; border-radius: 6px; }
 }
+
+/* Backup records keep the timestamp, scope and the next action together. */
+.backupCenter { container-type:inline-size; overflow-wrap:anywhere; }
+.backupLead, .backupRow, .backupPick, .backupListHead {
+  display:flex; align-items:center; justify-content:space-between; gap:18px;
+}
+.backupLead { margin-bottom:20px; }
+.backupLead .sub { margin:6px 0 0; max-width:45em; }
+.backupLead .btn, .backupRow .btn, .backupListHead .btn { flex:none; }
+.backupPick { justify-content:flex-start; margin-bottom:22px; align-items:end; }
+.backupPick .field { flex:0 1 370px; min-width:0; margin:0; }
+.backupPick select { width:100%; }
+.backupPick > div { padding-bottom:8px; font-size:13px; color:var(--muted); }
+.backupListHead { padding:17px 0 13px; border-bottom:1px solid var(--line); }
+.backupListHead h3 { margin:0 0 4px; font-size:16px; }
+.backupRow { padding:19px 0; border-bottom:1px solid var(--line); }
+.backupRow:last-child { border-bottom:0; padding-bottom:3px; }
+.backupRow > div:first-child { min-width:0; padding-left:16px; position:relative; }
+.backupRow > div:first-child:before {
+  content:''; position:absolute; width:7px; height:7px; top:8px; left:0;
+  border:1px solid var(--g); border-radius:100%; background:var(--light);
+}
+.backupRow b { font-size:15px; font-variant-numeric:tabular-nums; margin-right:6px; }
+.backupRow p { font-size:14px; margin:5px 0 2px; }
+.backupRow small, .backupListHead small, .backupChanges small {
+  display:block; font-size:13px; color:var(--muted); line-height:1.6;
+}
+.backupCenter code { display:block; margin:6px 0; font:13px/1.55 var(--mono); color:var(--deep); }
+.backupRow summary { font-size:13px; color:var(--g); cursor:pointer; margin-top:6px; }
+.backupEmpty { display:grid; justify-items:center; gap:9px; padding:40px 8px; text-align:center; color:var(--muted); }
+.backupEmpty svg { color:var(--g); }
+.backupEmpty b { color:var(--deep); font-size:16px; }
+.backupChanges { padding-left:21px; line-height:1.7; overflow-wrap:anywhere; }
+.backupChanges li { margin-bottom:8px; }
+@container (max-width: 600px) {
+  .backupLead, .backupRow, .backupPick, .backupListHead {
+    flex-direction:column; align-items:stretch; gap:11px;
+  }
+  .backupRow > div:last-child { margin-left:16px; }
+  .backupPick .field { flex:auto; }
+  .backupPick > div { padding:0; }
+  .backupListHead .btn { align-self:start; }
+}

@@ -12,8 +12,10 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (
     __version__,
+    backup_retention,
     caddy,
     compose_details,
+    config_backups,
     delivery,
     diagnostics,
     discovery,
@@ -70,6 +72,8 @@ def create_app(home=None, *, sample=False):
     app.include_router(adoption.router(sessions))
     app.include_router(github.router(queue, sessions))
     app.include_router(caddy.router(cfg, sessions))
+    app.include_router(config_backups.router(cfg, sessions))
+    app.include_router(backup_retention.router(queue, sessions))
     admin = Depends(sessions.admin_only)
     user = Depends(sessions.user)
 
@@ -159,6 +163,7 @@ def create_app(home=None, *, sample=False):
             if role == "admin":
                 data["githubImport"] = True
                 data["caddyView"] = True
+                data["backupCenter"] = True
                 adoption.state(data)
                 if demo := getattr(app.state, "demo", None):
                     data["demo"] = demo

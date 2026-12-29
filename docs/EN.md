@@ -1,4 +1,4 @@
-# FastLog OSS · 0.6.0 local preview
+# FastLog OSS · 0.7.0 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -21,6 +21,14 @@ On Windows, use `py -3.12 -m venv .venv`, `.venv\Scripts\python.exe` and `script
 
 See the [installation guide](INSTALL.md), [release rehearsal](TESTING.md) and [operations guide](OPERATIONS.md).
 
+
+## Backups and recovery
+
+Administrators can open **配置中心 → 备份与恢复**. The first tab saves the active console settings and registrations inside the instance. Preview changes and type `恢复配置` to restore a compatible snapshot. FastLog saves the current configuration first. Passwords, key contents, drafts, adoption records, health policy files, tasks and business data require separate backups.
+
+The second tab covers static sites on native hosts and JARs managed by Windows services or Linux systemd, including remote Linux targets. Manual copies leave the application running. Restoring a site replaces its full directory, including uploads. Existing contents are saved as a separate backup. Use the original registration to rebuild a missing site. Python and Compose retain their own version rollback flow.
+
+Keep off-host backups separately. By default you can review removal of backups older than seven days while retaining at least two verified copies per target. Cleanup is explicit and separate from package cleanup.
 
 ## Inspect Caddy routes
 

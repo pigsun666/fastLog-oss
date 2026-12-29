@@ -1,4 +1,4 @@
-"""Only own artifacts, work, task output, and unchanged Windows backups qualify."""
+"""Clean controller artifacts and work. Snapshot deletion requires a separate plan."""
 
 import os
 import shutil
@@ -6,9 +6,6 @@ import stat
 import time
 from collections import Counter
 from datetime import datetime
-from pathlib import Path
-
-from .packages import fingerprint
 
 
 def _measure(path):
@@ -150,33 +147,19 @@ def cleanup(queue, apply, settings, *, inventory=None):
             and task["package"] in protected
         )
         reason = "预览、候选或未完成任务正在引用" if held else ""
-        if task.get("backupSha") and not running:
-            limits[app] += 1
-            path = Path(task["backup"])
-            if task["address"].startswith("local:"):
-                try:
-                    valid = (
-                        task["backup"] == task["target"] + ".backup-" + key
-                        and path.is_file()
-                        and path.resolve() == path
-                        and fingerprint(path) == task["backupSha"]
-                    )
-                except (OSError, RuntimeError):
-                    valid = False
-                if valid:
-                    keep = (
-                        limits[app] <= settings["keep"]
-                        or age <= settings["backup_days"] * 86400
-                    )
-                    remove(
-                        path,
-                        "backup",
-                        app,
-                        "备份 " + key,
-                        reason or ("备份在保留范围内" if keep else ""),
-                    )
-                elif path.exists() or path.is_symlink():
-                    record("backup", app, "备份 " + key, "", None)
+        if (
+            inventory is not None
+            and task.get("backupSha")
+            and not task.get("backupRemoved")
+        ):
+            # Never touch an SSH path from this controller-side inventory.
+            record(
+                "backup",
+                app,
+                "备份 " + key,
+                "请在备份与恢复中单独核对和清理",
+                task.get("backupBytes"),
+            )
         keep = age <= settings["work_hours"] * 3600
         label = (
             "失败残留 "

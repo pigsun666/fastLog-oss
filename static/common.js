@@ -213,6 +213,7 @@ const settings = [
   ['sources', '日志来源', 'folder'],
   ['checks', '监控设置', 'pulse'],
   ['system', '系统与访问', 'settings'],
+  ['backups', '备份与恢复', 'save'],
   ['audit', '配置历史', 'history'],
 ];
 function filterBar(ph = '搜索应用名称或 ID') {

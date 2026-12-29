@@ -46,6 +46,7 @@ import { reviewGrant } from './permissions.js';
 import { inventoryAction, inventoryPage, inventoryValue, initInventory } from './discovery.js';
 
 import { caddyAction, caddyPage, caddyValue, initCaddy } from './caddy.js';
+import { backupAction, backupPage, backupValue, openBackups } from './backups.js';
 import { composeAction } from './compose-view.js';
 
 function top() {
@@ -66,6 +67,7 @@ function top() {
 }
 function side() {
   return `<aside class="sidebar"><div class="sTitle">配置中心</div><div class="sideItems">${settings
+    .filter(([k]) => k !== 'backups' || S.backupCenter)
     .map(([k, t, i]) =>
       B(
         'nav:' + k,
@@ -109,7 +111,7 @@ function show(move = false) {
       : ['logs', 'monitor'].includes(p)
       ? workspace()
       : `<div class="layout">${side()}<main class="content">${banner}${
-          p === 'caddy' ? caddyPage() : p === 'inventory' ? inventoryPage() : p === 'overview' ? overviewPage() : p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
+          p === 'backups' ? backupPage() : p === 'caddy' ? caddyPage() : p === 'inventory' ? inventoryPage() : p === 'overview' ? overviewPage() : p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
         }<div class="error" id="error" role="alert"></div></main></div>`;
   $('#app').innerHTML = top() + html;
   document.title =
@@ -144,6 +146,8 @@ async function navigate(page, id) {
   if (page === 'adopt') return openJoin(id);
   if (page === 'caddy') initCaddy(id);
   else S.caddy = null;
+  if (page === 'backups') return openBackups(id);
+  S.backupView = null;
   if (page === 'inventory') initInventory(id);
   if (page === 'overview') return openOverview(id);
   if (page === 'release') {
@@ -233,6 +237,7 @@ async function act(k, id, param) {
   if (admin()) {
     if ((await composeAction(k, id, param)) !== false) return;
     if (k === 'grant') return reviewGrant(id, param);
+    if ((await backupAction(k, id)) !== false) return;
     if ((await caddyAction(k, id)) !== false) return;
     if ((await inventoryAction(k, id)) !== false) return;
     if ((await overviewAction(k, id)) !== false) return;
@@ -256,6 +261,7 @@ function change(el) {
     return;
   }
   if (admin()) {
+    if (backupValue(k,v) !== false) return;
     if (caddyValue(k,v) !== false) return;
     if (inventoryValue(k,v) !== false) return;
     if (quickValue(k, v) !== false) return;
