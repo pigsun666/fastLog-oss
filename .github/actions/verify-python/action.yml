@@ -1,0 +1,37 @@
+name: Check one Python runtime
+description: Install dependencies, lint, run the full suite and rehearse recovery
+inputs:
+  python:
+    description: Python version to test
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python }}
+    - name: Check the runner Python used for adoption tests
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        # The hosted tool cache can make Python writable by every user.
+        # Keep the same interpreter trust check as on an actual target.
+        python -I - <<'PY'
+        import pathlib, stat, subprocess, sys
+        exe = pathlib.Path(sys._base_executable).resolve(strict=True)
+        mode = exe.stat().st_mode
+        print("Runner Python mode:", oct(stat.S_IMODE(mode)), flush=True)
+        if mode & stat.S_IWOTH:
+            if not exe.is_relative_to(pathlib.Path(sys.base_prefix).resolve()):
+                raise SystemExit("Unexpected runner Python location")
+            subprocess.run(["sudo", "-n", "chmod", "o-w", str(exe)], check=True)
+        PY
+    - shell: bash
+      run: python -m pip install --prefer-binary -r requirements-dev.txt
+    - shell: bash
+      run: python -m ruff check .
+    - shell: bash
+      run: python -m pytest -q --tb=short
+    - name: Offline upgrade, recovery and login
+      shell: bash
+      run: python tests/upgrade_smoke.py

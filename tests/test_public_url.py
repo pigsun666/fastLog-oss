@@ -165,7 +165,7 @@ def test_pin_numeric_address_across_connection_fallback(monkeypatch):
 
     monkeypatch.setattr(socket, "socket", FakeSocket)
     rows = [row("93.184.216.34"), row("93.184.216.35")]
-    public_url._connect(rows, public_url.time.monotonic() + 1)
+    public_url._connect(rows, public_url._deadline(1))
     assert seen == [("93.184.216.34", 443), "closed", ("93.184.216.35", 443)]
 
 
@@ -291,3 +291,15 @@ def test_certificate_failure_is_not_a_success(cfg, monkeypatch):
     finally:
         peer.close()
         client.close()
+
+
+def test_timeout_never_grows_on_same_clock_tick(monkeypatch):
+    now = 8_002_000_000  # (8.002 + 8) - 8.002 exceeds 8 with float timestamps
+    monkeypatch.setattr(public_url, "time", SimpleNamespace(monotonic_ns=lambda: now))
+    deadline = public_url._deadline(8)
+    assert public_url._remaining(deadline) == 8
+    now += 1
+    assert public_url._remaining(deadline) == 7.999999999
+    now += 7_999_999_999
+    with pytest.raises(TimeoutError):
+        public_url._remaining(deadline)

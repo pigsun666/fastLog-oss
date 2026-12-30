@@ -8,7 +8,6 @@ import os
 import re
 import smtplib
 import ssl
-import time
 from contextlib import closing, suppress
 from email.message import EmailMessage
 from email.utils import formatdate
@@ -111,7 +110,7 @@ def _tls(host, port, deadline):
 
 def _post(config, data):
     host, port, path = config
-    deadline = time.monotonic() + TIMEOUT
+    deadline = public_url._deadline(TIMEOUT)
     body = json.dumps(data, ensure_ascii=False).encode("utf-8")
     with closing(http.client.HTTPConnection(host, port, timeout=TIMEOUT)) as conn:
         conn.auto_open = False
@@ -131,7 +130,7 @@ def _post(config, data):
 
 class _Mail(smtplib.SMTP_SSL):
     def _get_socket(self, host, port, timeout):
-        self.deadline = time.monotonic() + timeout
+        self.deadline = public_url._deadline(timeout)
         return _tls(host, port, self.deadline)
 
     def getreply(self):

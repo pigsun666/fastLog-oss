@@ -88,11 +88,16 @@ def resolve(host, port):
     return rows
 
 
+def _deadline(timeout):
+    # Same-tick clock reads on Windows must not round a timeout up by 1 ns.
+    return time.monotonic_ns() + int(timeout * 1_000_000_000)
+
+
 def _remaining(deadline):
-    left = deadline - time.monotonic()
+    left = deadline - time.monotonic_ns()
     if left <= 0:
         raise TimeoutError
-    return left
+    return left / 1_000_000_000
 
 
 def _connect(rows, deadline):
@@ -113,7 +118,7 @@ def _connect(rows, deadline):
 
 def check(value, timeout):
     """Return status only. Do not follow redirects, read bodies or use proxy settings."""
-    deadline = time.monotonic() + timeout
+    deadline = _deadline(timeout)
     host, port, path = parse(value)
     rows = resolve(host, port)
     try:
