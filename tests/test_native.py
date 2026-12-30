@@ -13,6 +13,7 @@ from urllib.request import urlopen
 
 import pytest
 
+from examples.python.server import Orders, OrdersServer
 from examples.python.setup_demo import setup
 from fastlog import native, pydeps
 from fastlog.engine import DeployError
@@ -135,6 +136,50 @@ def test_offline_wheels_drift_and_candidate_integrity(tmp_path):
     (release / "app/app.py").write_text("edited")
     with pytest.raises(ValueError, match="内容发生变化"):
         native.validate(app, LOCAL, target)
+
+
+def test_orders_example_starts_without_hostname_lookup(monkeypatch):
+    def unexpected(*args):
+        pytest.fail("the demo must not need reverse DNS to listen on loopback")
+
+    monkeypatch.setattr(socket, "getfqdn", unexpected)
+    with OrdersServer(("127.0.0.1", 0), Orders) as service:
+        assert service.server_name == "127.0.0.1"
+        assert service.server_port == service.server_address[1] > 0
+        with socket.create_connection(service.server_address, timeout=2):
+            pass
+
+
+@unix
+def test_demo_start_failure_reaps_only_its_own_child(tmp_path, monkeypatch):
+    import runpy
+    import shutil
+
+    root = tmp_path.resolve()
+    (root / "shared").mkdir()
+    (root / "shared/port").write_text("12536")
+    (root / "bin").mkdir()
+    (root / "releases/r-test/app").mkdir(parents=True)
+    (root / "current").symlink_to("releases/r-test")
+    script = root / "bin/supervise.py"
+    shutil.copyfile(Path(__file__).parents[1] / "examples/python/supervise.py", script)
+    start = runpy.run_path(str(script))["start"]
+    children = []
+
+    def abort(child, port):
+        children.append(child)
+        raise RuntimeError("test startup failure")
+
+    monkeypatch.setitem(
+        start.__globals__,
+        "command",
+        lambda directory: [sys.executable, "-I", "-c", "import time; time.sleep(20)"],
+    )
+    monkeypatch.setitem(start.__globals__, "wait_for_start", abort)
+    with pytest.raises(RuntimeError, match="test startup failure"):
+        start()
+    assert len(children) == 1 and children[0].returncode is not None
+    assert not (root / "shared/process.json").exists()
 
 
 def exercise_release(root, host, account=""):

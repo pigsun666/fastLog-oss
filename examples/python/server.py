@@ -4,8 +4,15 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 
-VERSION = (Path(__file__).parent / "VERSION").read_text().strip()
+
+class OrdersServer(HTTPServer):
+    def server_bind(self):
+        # This example only uses a numeric loopback address. Never hold up
+        # listen() while trying to reverse-resolve it on a fresh host.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class Orders(BaseHTTPRequestHandler):
@@ -24,6 +31,7 @@ class Orders(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    with HTTPServer(("127.0.0.1", int(sys.argv[1])), Orders) as http:
+    VERSION = (Path(__file__).parent / "VERSION").read_text().strip()
+    with OrdersServer(("127.0.0.1", int(sys.argv[1])), Orders) as http:
         print("orders", VERSION, "ready on", http.server_address, flush=True)
         http.serve_forever()

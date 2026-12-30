@@ -79,7 +79,7 @@ def setup(base: Path, port: int = 0, launch: bool = False) -> dict:
         json.dump(spec, out, ensure_ascii=False, indent=2)
     if launch:
         try:
-            subprocess.run([old / "bin/start"], check=True, timeout=12)
+            subprocess.run([old / "bin/start"], check=True, timeout=30)
         except BaseException:
             subprocess.run([old / "bin/stop"], check=False, timeout=10)
             raise

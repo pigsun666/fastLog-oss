@@ -106,16 +106,34 @@ def start():
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-    STATE.write_text(json.dumps({"pid": child.pid, "release": directory.name}))
-    for _ in range(100):
+    try:
+        wait_for_start(child, int(PORT))
+        STATE.write_text(json.dumps({"pid": child.pid, "release": directory.name}))
+    except BaseException:
+        # This is our own, still unreaped child. Never select a PID by port.
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        raise
+
+
+def wait_for_start(child, port, timeout=20):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
         if child.poll() is not None:
-            raise RuntimeError("Server failed to start")
+            raise RuntimeError(f"Server exited during startup ({child.returncode})")
         try:
-            with socket.create_connection(("127.0.0.1", int(PORT)), timeout=0.15):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.settimeout(0.15)
+                probe.connect(("127.0.0.1", port))
                 return
         except OSError:
             time.sleep(0.05)
-    raise RuntimeError("Server did not come up")
+    raise RuntimeError(f"Server did not listen on loopback within {timeout}s")
 
 
 def main(action):
