@@ -1,6 +1,8 @@
-# FastLog OSS · 0.9.0 local preview
+# FastLog OSS · 1.0.0 local acceptance build
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
+
+For an isolated rehearsal, run `python scripts/demo_upgrade.py` after installing dependencies. The admin page under 配置中心 → 备份与恢复 → 整个控制台 shows read-only checks and commands. Stop the old console, then use the new environment to run `python -m fastlog doctor --home OLD` followed by `python -m fastlog upgrade --home OLD --backup BACKUP --to NEW`. Use absolute, separate paths with existing parents. Keep the original program and instance. Verify with `python -m fastlog verify BACKUP`. To recover, run `python -m fastlog restore BACKUP --to RESTORED`. Start only one copy using `FASTLOG_OSS_HOME` or the bundled Compose setting `FASTLOG_OSS_CONTAINER_HOME`. Recovery requires the same runtime platform. Back up application data, external credentials and service definitions separately. See the [platform guide](UPGRADE.md).
 
 From a fresh checkout on Linux or macOS with Python 3.11 or 3.12, run the following commands.
 

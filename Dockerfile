@@ -9,7 +9,7 @@ COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && groupadd --gid 10001 fastlogoss \
     && useradd --uid 10001 --gid fastlogoss --no-create-home --home-dir /var/lib/fastlog-oss fastlogoss \
-    && install -d -o 10001 -g 10001 -m 0700 /var/lib/fastlog-oss/instance
+    && install -d -o 10001 -g 10001 -m 0700 /var/lib/fastlog-oss/instance /var/lib/fastlog-copies/instances
 COPY fastlog/ ./fastlog/
 COPY static/ ./static/
 USER 10001:10001

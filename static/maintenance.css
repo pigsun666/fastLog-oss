@@ -1,0 +1,65 @@
+.upgrade-view { color:var(--body); font-size:14px; line-height:1.65; min-width:0; }
+.upgrade-view :is(h2,h3,h4,p,ol,dl,dd) { margin:0; padding:0; }
+.upgrade-view :is(h2,h3,h4,b,strong) { color:var(--ink); }
+.upgrade-view h2 { font-size:18px; }
+.upgrade-view h3 { font-size:17px; margin-bottom:4px; }
+.upgrade-view h4 { font-size:14px; margin-bottom:12px; }
+.upgrade-view ol { list-style:none; }
+.upgrade-view p { color:var(--muted); }
+.up-title, .up-task, .up-guide li>div { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.up-title { flex-wrap:wrap; }
+.up-title>span { padding:3px 10px; font-size:12px; font-weight:600; background:var(--mint); color:var(--deep); border-radius:6px; }
+.up-title .attention { color:#8c4c00; background:#fff3d9; }
+.upgrade-view .up-steps { display:flex; margin:24px 0; }
+.up-steps li { display:flex; align-items:center; gap:8px; color:var(--muted); font-weight:500; font-size:13px; }
+.up-steps li + li { flex:1; }
+.up-steps li + li::before { content:""; height:1px; flex:1; margin:0 8px 0 16px; background:var(--line); }
+.up-steps b { display:grid; place-items:center; border:1px solid var(--line); width:26px; height:26px; border-radius:50%; color:inherit; }
+.up-steps :is(.done,[aria-current]) { color:var(--deep); font-weight:650; }
+.up-steps [aria-current] b { color:white; background:var(--g); border-color:var(--g); box-shadow:0 0 0 4px var(--mint); }
+.up-steps .done b { background:var(--mint); border-color:transparent; }
+.up-task { padding:20px; background:var(--mint); border-radius:10px; gap:22px; }
+.up-task p { color:var(--deep); }
+.up-task .btn { flex:none; min-width:130px; }
+.up-compare { margin:25px 0 18px; }
+.up-compare>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+.up-compare>div>div { padding:16px 20px; color:var(--muted); font-size:13px; }
+.up-compare>div>div+div { border-left:1px solid var(--line); }
+.up-compare strong { display:flex; align-items:baseline; gap:5px; font-size:28px; line-height:36px; margin-top:5px; font-variant-numeric:tabular-nums; }
+.up-compare small { font-weight:500; font-size:14px; }
+.up-compare .empty strong { font-size:14px; font-weight:400; color:var(--muted); }
+.up-compare .changed { background:#fffbf1; }
+.up-compare .changed strong { color:#a55700; }
+.up-compare .recovered { background:var(--mint); }
+.up-compare .recovered strong { color:var(--deep); }
+.up-safe { display:flex; align-items:flex-start; gap:7px; font-size:13px; }
+.up-safe svg { flex:none; margin-top:2px; color:var(--g); }
+.up-ready dl { padding:6px 0 12px; }
+.up-ready dl>div { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; padding:9px 0; border-bottom:1px solid var(--line); }
+.up-ready dt { font-weight:550; color:var(--ink); min-width:130px; }
+.up-ready dt svg { vertical-align:middle; color:var(--g); margin-right:10px; }
+.up-ready .attention :is(svg,dd) { color:#955300; }
+.up-ready details { margin:10px 0 0; }
+.up-ready summary { cursor:pointer; color:var(--deep); font-weight:550; }
+.up-guide { margin-top:22px; border-top:1px solid var(--line); padding-top:20px; }
+.up-pick { display:flex; gap:6px; }
+.up-pick .btn.plain { padding:0 12px; height:34px; border:1px solid var(--line); border-radius:7px; text-decoration:none; }
+.up-pick .btn[aria-pressed=true] { border-color:#9bcebb; }
+.up-pick [aria-pressed=true] { color:var(--deep); background:var(--mint); }
+.up-ready>p, .up-guide p { margin-top:7px; }
+.up-guide li { margin:12px 0; }
+.upgrade-view code { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px 14px; background:#f3f6f7; border-radius:7px; }
+@container (max-width:630px) {
+  .up-task { align-items:stretch; flex-direction:column; padding:14px; gap:14px; }
+  .upgrade-view .up-steps { margin:18px 0; }
+  .up-steps li, .up-steps li+li { flex:1; flex-direction:column; font-size:12px; position:relative; }
+  .up-steps li+li::before { position:absolute; left:calc(-50% + 18px); top:13px; margin:0; width:calc(100% - 36px); }
+  .up-compare>div>div { padding:12px 3px; font-size:12px; text-align:center; }
+  .up-compare strong { justify-content:center; }
+  .up-compare .empty strong { font-size:12px; }
+  .up-ready dl>div { display:block; }
+  .up-ready dd { padding-left:27px; font-size:13px; }
+  .backupCenter .ovTabs { gap:4px; padding:0 6px; justify-content:space-around; }
+  .backupCenter .ovTabs .btn { padding:0 2px; font-size:13px; }
+  .up-pick .btn.plain { padding:0 8px; font-size:13px; }
+}

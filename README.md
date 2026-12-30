@@ -2,7 +2,7 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.9.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**1.0.0 本地验收版** · [控制台升级与恢复](docs/UPGRADE.md) · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
 
 ## 第一次接入
 
@@ -30,6 +30,12 @@
 同一项目部署在多台机器上时，先把每个位置分别登记为应用。在**发布控制台**选好首个应用和版本，点「分批更新」。先只更新一个目标，看过实际效果再决定是否继续。每个目标都有自己的发布记录和恢复入口。批次不会改变代理或流量分配。
 
 想在本机试一遍，在安装好依赖的原生系统运行 `python scripts/demo_batches.py`。打开终端给出的控制台和三个站点的版本页，可练习只更新主站、继续东区和西区、单独恢复一个站点。详见[分批更新步骤](docs/QUICK_START.md#分批更新)和[本地演练](docs/TESTING.md#三个站点分批更新)。
+
+## 控制台升级与恢复
+
+在 **配置中心 → 备份与恢复 → 整个控制台** 检查运行环境、设置、任务和通知。新程序在停机后校验旧实例，创建完整备份和升级副本。确认可用后再切换启动目录。支持同一平台恢复到新目录。业务站点、数据库和外部凭据请另外保存。
+
+安装依赖后运行 `python scripts/demo_upgrade.py`，在独立示例里体验「检查 → 备份并升级 → 模拟误改 → 恢复」。[各平台操作步骤与退回方法](docs/UPGRADE.md) · [测试范围](docs/LOCAL_ACCEPTANCE.md)
 
 ## 备份与恢复
 
@@ -126,7 +132,7 @@ python -m pytest -q
 python -m ruff check .
 ```
 
-[CI](.github/workflows/verify.yml) 包括 Windows、Linux、临时已注册服务、Compose 重建和浏览器流程。独立浏览器测试与手工验收方法见[测试手册](docs/TESTING.md)。
+[CI](.github/workflows/verify.yml) 包括 Windows、Linux、macOS、离线升级恢复、临时已注册服务、Compose 重建和浏览器流程。独立浏览器测试与手工验收方法见[测试手册](docs/TESTING.md)。
 
 ## 许可证
 

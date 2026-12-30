@@ -86,6 +86,36 @@ def main():
         assert api("state")["audit"]
         assert "status=200" in api("tail?source_id=mounted&file=demo.txt")["content"]
         assert not api("monitor")["resources"]
+
+        before = api("maintenance")
+        assert all(row["ok"] for row in before["checks"]), before["checks"]
+        paths, old = before["paths"], before["home"]
+        compose("stop", "fastlog")
+
+        def offline(*args):
+            compose("run", "--rm", "--no-deps", "fastlog", *args)
+
+        offline("doctor", "--home", old)
+        offline(
+            "upgrade",
+            "--home",
+            old,
+            "--backup",
+            paths["backup"],
+            "--to",
+            paths["upgrade"],
+        )
+        offline("verify", paths["backup"])
+        offline("restore", paths["backup"], "--to", paths["restore"])
+        for path in (paths["upgrade"], paths["restore"], old):
+            env["FASTLOG_OSS_CONTAINER_HOME"] = path
+            compose("up", "-d", "--force-recreate")
+            wait()
+            api("login", dict(token=token))
+            assert api("maintenance")["home"] == path
+            assert (
+                "status=200" in api("tail?source_id=mounted&file=demo.txt")["content"]
+            )
     finally:
         compose("down", "--volumes")
 

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import io
 import re
 import subprocess
 import zipfile
@@ -49,6 +50,33 @@ def standalone_guide(archive, prefix):
     return html
 
 
+def tree_names(raw):
+    """Parse git ls-tree -z, without shell quoting or platform newline handling."""
+    return [item.decode("utf-8") for item in raw.split(b"\0") if item]
+
+
+def verify_archive(archive, prefix, names):
+    expected = {f"{prefix}/{name}" for name in names}
+    actual = [item.filename for item in archive.infolist() if not item.is_dir()]
+    if set(actual) != expected or len(actual) != len(expected) or archive.testzip():
+        raise ValueError("打包内容不完整，请检查 Git 快照和压缩包")
+    for name in names:
+        if not name.endswith((".command", ".sh", ".bat", ".ps1", ".service")):
+            continue
+        path = f"{prefix}/{name}"
+        raw = archive.read(path)
+        if name.endswith((".bat", ".ps1")):
+            stripped = raw.replace(b"\r\n", b"")
+            if b"\n" in stripped or b"\r" in stripped or b"\r\n" not in raw:
+                raise ValueError(f"Windows 脚本需要 CRLF 换行 · {name}")
+        elif b"\r" in raw or b"\n" not in raw:
+            raise ValueError(f"此文件需要 LF 换行 · {name}")
+        if name.endswith((".command", ".sh")):
+            mode = archive.getinfo(path).external_attr >> 16
+            if not mode & 0o100 or not raw.startswith(b"#!"):
+                raise ValueError(f"启动脚本缺少执行权限或首行解释器 · {name}")
+
+
 def build():
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=ROOT)
@@ -58,7 +86,7 @@ def build():
     prefix = f"FastLog-OSS-{version}"
     dest = ROOT / "dist" / (prefix + ".zip")
     dest.parent.mkdir(exist_ok=True)
-    names = git("ls-tree", "-r", "--name-only", "HEAD").decode().splitlines()
+    names = tree_names(git("ls-tree", "-r", "--name-only", "-z", "HEAD"))
     for name in names:
         p = PurePosixPath(name)
         if (
@@ -69,12 +97,12 @@ def build():
         ):
             raise ValueError(f"Unexpected package member: {name}")
     body = git("archive", "--format=zip", "--prefix=" + prefix + "/", "HEAD")
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        verify_archive(z, prefix, names)
+        html = standalone_guide(z, prefix)
     dest.write_bytes(body)
-    with zipfile.ZipFile(dest) as z:
-        assert z.testzip() is None
-        assert all(prefix + "/" + n in z.namelist() for n in names)
-        guide = dest.with_name(prefix + "-接入指引.html")
-        guide.write_text(standalone_guide(z, prefix), encoding="utf-8")
+    guide = dest.with_name(prefix + "-接入指引.html")
+    guide.write_text(html, encoding="utf-8", newline="\n")
     digest = hashlib.sha256(body).hexdigest()
     dest.with_suffix(".zip.sha256").write_text(
         digest + "  " + dest.name + "\n", encoding="ascii"

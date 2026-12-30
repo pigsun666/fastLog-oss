@@ -1,4 +1,4 @@
-// The two tabs deliberately use separate lists, authorizations and confirmation plans.
+import { maintenancePage, maintenanceAction } from './maintenance.js';
 import {
   S, B, api, badge, cancel, close, deploymentApps, diffBlock, env, esc, field,
   formValue, go, head, ic, input, loader, modal, note, refresh, render, rows,
@@ -24,7 +24,11 @@ export async function openBackups(id, tab = id ? 'files' : 'config', message = '
   };
   render(true);
   try {
-    if (tab === 'config') {
+    if (tab === 'instance') {
+      v.instance = await api('/api/maintenance');
+      v.guide = 'upgrade';
+      if (S.demo?.maintenance) v.drill = await api('/api/demo/upgrade');
+    } else if (tab === 'config') {
       Object.assign(v, await api(CONFIG));
     } else if (supported(current(v))) {
       const data = await api('/api/tasks');
@@ -115,9 +119,11 @@ export function backupPage() {
   return head('备份与恢复', '选择要保护的内容。恢复前可以先看哪些地方会变。',
     B('reloadBackups','刷新','','reset')) +
     `<section class="card backupCenter"><div class="ovTabs">
-    ${selected('config','控制台配置',v.tab === 'config')}${selected('files','应用文件',v.tab === 'files')}</div>
+    ${selected('config','控制台配置',v.tab === 'config')}${selected('files','应用文件',v.tab === 'files')}
+    ${S.instanceMaintenance ? selected('instance','整个控制台',v.tab === 'instance') : ''}</div>
     <div class="pad">${v.loading ? loader('正在读取备份记录…') :
-      v.error ? note(esc(v.error),'warn') : v.tab === 'config' ? configList(v) : fileList(v)}</div></section>`;
+      v.error ? note(esc(v.error),'warn') : v.tab === 'instance' ? maintenancePage(v) :
+        v.tab === 'config' ? configList(v) : fileList(v)}</div></section>`;
 }
 
 function submit(v, route, action, extra = {}) {
@@ -193,6 +199,9 @@ export function backupAction(k,id) {
   const v = S.backupView;
   if (!v || !active(v)) return false;
   switch (k) {
+    case 'maintenanceGuide':
+    case 'copyMaintenance':
+    case 'drill': return maintenanceAction(v,k,id);
     case 'backupTab': return openBackups(v.app,id);
     case 'reloadBackups': return reload(v);
     case 'saveConfigBackup': return submit(v, CONFIG, 'create').then(() =>

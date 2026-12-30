@@ -21,6 +21,7 @@ from . import (
     discovery,
     github,
     logs,
+    maintenance_view,
     monitor,
     policy,
 )
@@ -172,6 +173,7 @@ def create_app(home=None, *, sample=False, alert_transport=None):
                 data["githubImport"] = True
                 data["caddyView"] = True
                 data["backupCenter"] = True
+                data["instanceMaintenance"] = True
                 data["batchRelease"] = True
                 data["alertCenter"] = True
                 data["alertUnread"] = alerts.summary()["unread"]
@@ -187,6 +189,10 @@ def create_app(home=None, *, sample=False, alert_transport=None):
     @app.post("/api/policy")
     def save_policy(request: Request, data: dict, role=admin):
         return policy.save(cfg, data, sessions.actor(request))
+
+    @app.get("/api/maintenance")
+    def maintenance_status(role=admin):
+        return maintenance_view.overview(cfg, queue, adoption, alerts)
 
     @app.get("/api/monitor")
     def status(role=user):

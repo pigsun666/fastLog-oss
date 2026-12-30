@@ -156,7 +156,7 @@ async function navigate(page, id) {
   if (page === 'adopt') return openJoin(id);
   if (page === 'caddy') initCaddy(id);
   else S.caddy = null;
-  if (page === 'backups') return openBackups(id);
+  if (page === 'backups') return id?.instance ? openBackups(null,'instance') : openBackups(id);
   S.backupView = null;
   if (page === 'inventory') initInventory(id);
   if (page === 'overview') return openOverview(id);
@@ -218,6 +218,7 @@ async function connect(s) {
     S.role = s.role;
     if (await refresh()) {
       if (admin() && S.alertCenter) startAlertBadge();
+      if (admin() && S.demo?.maintenance) return go('backups',{instance:true});
       const onboarding = admin() && resumeJoin();
       S.followRun = !!S.activeTask && !activeJoin();
       if (onboarding && !S.followRun) return go('adopt', onboarding);

@@ -4,6 +4,7 @@ services:
     ports:
       - "127.0.0.1:18088:18088"
     environment:
+      - FASTLOG_OSS_HOME=${FASTLOG_OSS_CONTAINER_HOME:-/var/lib/fastlog-oss/instance}
       - FASTLOG_OSS_ADMIN_TOKEN
       - FASTLOG_OSS_VIEWER_TOKEN
       - FASTLOG_OSS_ALERT_WEBHOOK
@@ -16,6 +17,8 @@ services:
     volumes:
       # The image seeds an empty, UID 10001-owned instance subdirectory.
       - fastlog-state:/var/lib/fastlog-oss
+      # Existing state volumes may only allow writing inside the old instance.
+      - fastlog-copies:/var/lib/fastlog-copies
       - type: bind
         source: ${FASTLOG_OSS_LOG_DIR:-./examples/logs}
         target: /logs
@@ -33,3 +36,4 @@ services:
 
 volumes:
   fastlog-state:
+  fastlog-copies:

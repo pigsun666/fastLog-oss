@@ -7,4 +7,9 @@ if [ ! -x .venv/bin/python ]; then
     exit 1
 fi
 export PYTHONDONTWRITEBYTECODE=1
+export PYTHONUTF8=1
+.venv/bin/python -B scripts/check_python.py
+if [ "${1:-}" = "--version" ]; then
+    exec .venv/bin/python -m fastlog --version
+fi
 exec .venv/bin/python -m fastlog serve

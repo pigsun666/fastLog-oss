@@ -401,10 +401,10 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
         page.locator(".qHelp a").first.click()
     guide = popup.value
     expect(guide.locator("#watch")).to_be_visible()
-    assert guide.locator("aside nav a").count() == 13
+    assert guide.locator("aside nav a").count() == 14
     for width in (390, 1280):
         guide.set_viewport_size({"width": width, "height": 850})
-        for name in ("java", "site", "python", "compose", "alerts"):
+        for name in ("java", "site", "python", "compose", "alerts", "upgrade"):
             guide.goto(origin + "/static/guide.html#" + name)
             expect(guide.locator("#" + name)).to_be_visible()
             assert (
@@ -414,7 +414,7 @@ def exercise(page: Page, origin: str, token: str, tmp: Path, port: int):
     expect(guide.locator("#matches button").first).to_be_visible()
     guide.close()
     expect(field(page, "quick.path")).to_have_value(str(logs))
-    print("PASS five help chapters, search and return to the same form")
+    print("PASS six help chapters, search and return to the same form")
 
 
 def main():

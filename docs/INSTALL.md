@@ -4,6 +4,7 @@
 
 | 运行方式 | 启动入口 | 默认实例位置 |
 | --- | --- | --- |
+| macOS 前台 | [Start-FastLog-OSS.command](../Start-FastLog-OSS.command) 或 [scripts/start.sh](../scripts/start.sh) | 默认用户目录下的 `.fastlog-oss`，双击启动的实际路径见终端提示 |
 | Linux 前台 | [scripts/start.sh](../scripts/start.sh) | 当前用户的 `~/.fastlog-oss` |
 | Windows 前台 | [scripts/start.bat](../scripts/start.bat) | 当前用户的 `%USERPROFILE%\.fastlog-oss` |
 | Linux systemd | [FastLogOSS.service](../scripts/FastLogOSS.service) | `/var/lib/fastlog-oss` |
@@ -106,6 +107,8 @@ docker compose logs --tail 100 fastlog
 
 **实例数据。** 命名卷挂到 `/var/lib/fastlog-oss`。镜像中预建了归运行账户所有的 `instance` 子目录，首次使用空卷时由 [Docker 的卷初始化机制](https://docs.docker.com/engine/storage/volumes/#mounting-a-volume-over-existing-data) 填充。若改为绑定宿主机数据目录，须提前准备可供 UID 10001 读写的 `instance` 子目录。请挂载整个数据目录，以便配置和快照可以原子替换。保持相同的 Compose 项目名以便重用原卷。
 
+**升级副本。** 新版另将 `fastlog-copies` 卷挂到 `/var/lib/fastlog-copies`，用其中的 `instances` 目录存放备份和新副本。使用 `FASTLOG_OSS_CONTAINER_HOME` 指定要启动的容器内数据路径，未设置时仍使用原目录。详细步骤见[升级与恢复](UPGRADE.md)。
+
 **只读业务日志。** 默认把仓库内的 `examples/logs` 绑定到容器的 `/logs`。在日志来源中选择本机，填写 `/logs` 和 `*.txt` 即可试读。要换成真实日志，请在启动 Compose 前设置 `FASTLOG_OSS_LOG_DIR` 为已有的宿主机绝对目录，为 UID 10001 授予目录遍历和文件读取权限，然后执行 `docker compose up -d`。按实际文件名调整匹配规则。不要挂载整个宿主机文件系统或 Docker 套接字。
 
 **权限边界。** 容器内的本机仅支持文件日志和 FastLog 自身状态。管理宿主机或其他 Linux 主机时，应将其登记为 SSH 目标。将核对过的 `known_hosts` 和私钥单独以只读方式挂载，在配置中心使用容器内的绝对路径。若采用密码环境变量，在 Compose 的 `environment` 下再列出对应的 `FASTLOG_OSS_SSH_*` 变量名，由运行环境注入值。
@@ -121,9 +124,9 @@ docker compose logs --tail 100 fastlog
 
 使用 v0.3.0 接管已有项目时，首次正式接管才启用 v3 管理关系。升级前保存完整实例与业务恢复材料。降级前先交还接管项目或安排其他维护者接手，核实运行方式再恢复旧程序及其匹配的实例备份。详见[接管与降级说明](ADOPTION.md)。
 
-暂停新任务，等待在途操作结束，记录当前程序版本和数据位置，再停止进程。离线备份整个实例目录或状态卷，包括隐藏文件及权限。发布在业务目标旁生成的 JAR 或目录备份需要在相应主机另行管理。
+先保留原程序和原数据，在独立目录准备新程序与依赖。在「配置中心 → 备份与恢复 → 整个控制台」查看在线检查。旧版没有入口时，直接使用新程序的命令。结束未完成任务，停下 FastLog，再运行 `doctor` 和 `upgrade`。校验通过后用新副本启动，确认登录、配置和日志。需要退回时先停新版，再用旧程序打开原目录。
 
-原生安装在新目录准备程序和依赖，核对服务路径后使用原实例目录启动。WinSW 的服务路径包含包装器的安装位置，更换位置前需停服并重新注册。容器安装在相同 Compose 项目下执行 `docker compose build` 和 `docker compose up -d`，保留原命名卷。验证健康接口、登录、配置和日志。需要退回时，停服后使用配套的旧程序和匹配的数据快照。
+[按平台升级、恢复和退回](UPGRADE.md) · [先用订单示例演练](TESTING.md#控制台升级与恢复演练)
 
 ### 卸载
 
