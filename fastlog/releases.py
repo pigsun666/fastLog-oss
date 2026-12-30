@@ -27,6 +27,7 @@ def safe(message):
             key.startswith(
                 (
                     "FASTLOG_OSS_SSH_",
+                    "FASTLOG_OSS_ALERT_",
                     "FASTLOG_OSS_ADMIN_TOKEN",
                     "FASTLOG_OSS_VIEWER_TOKEN",
                 )

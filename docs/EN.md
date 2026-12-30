@@ -1,4 +1,4 @@
-# FastLog OSS · 0.8.0 local preview
+# FastLog OSS · 0.9.0 local preview
 
 FastLog is a single-process web console for file logs, service checks and application releases. The interface is in Chinese. This public preview has no software license attached yet.
 
@@ -21,6 +21,12 @@ On Windows, use `py -3.12 -m venv .venv`, `.venv\Scripts\python.exe` and `script
 
 See the [installation guide](INSTALL.md), [release rehearsal](TESTING.md) and [operations guide](OPERATIONS.md).
 
+
+## Operational alerts
+
+Administrators can opt in under 配置中心 → 告警与通知. The console uses scheduled checks and optional native CPU, memory and disk limits. By default three consecutive failures open one incident and two consecutive successes resolve it. Acknowledgement leaves the incident open. Maintenance mute pauses automatic delivery for one hour while local records continue. Alerts never trigger a release or restart.
+
+Run `python scripts/demo_alerts.py` for a disposable loopback drill with a simulated inbox. Real email (implicit TLS) and HTTPS Webhook delivery require [server environment variables](OPERATIONS.md#通知渠道) and separate switches. Manual tests send even when automatic delivery is off. Failed deliveries require explicit retries. Rules and recent records live in `data/alerts.json`, outside configuration backups.
 
 ## Rolling out to multiple targets
 

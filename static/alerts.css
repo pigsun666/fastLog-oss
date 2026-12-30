@@ -1,0 +1,60 @@
+.alert-unread:empty { display: none; }
+.alert-unread:not(:empty) {
+  position: absolute; right: -6px; top: 5px; min-width: 16px; text-align: center;
+  background: #b5321f; border-radius: 10px; color: white; font: 650 11px/16px var(--font); padding: 0 4px;
+}
+@media (max-width: 780px) {
+  .alert-unread:not(:empty) { top: 0; right: -3px; min-width: 14px; font-size: 10px; line-height: 14px; }
+}
+.alerts, .alert-rules, .alert-panel { min-width: 0; overflow-wrap: anywhere; }
+.alerts { display: grid; gap: 16px; }
+.alert-summary, .alert-demo, .alert-overview, .alert-channel, .alert-delivery, .alert-line,
+.alert-summary > div, .alert-save, .alert-tabs, .alert-incident { display: flex; align-items: center; gap: 12px; }
+.alert-summary, .alert-demo, .alert-overview, .alert-channel, .alert-delivery { justify-content: space-between; }
+.alert-line, .alert-summary, .alert-overview, .alert-summary > div { flex-wrap: wrap; gap: 8px; }
+.alert-summary { overflow-wrap: anywhere; padding: 9px 18px; border-radius: 12px; background: var(--mint); color: var(--deep); margin-bottom: 16px; }
+.alert-summary > div { min-width: 0; }
+.alert-summary.attention { background: #fff2df; color: #8f490a; }
+.alert-demo { padding: 20px 24px; background: #eaf3f8; border: 1px solid #d7e7ef; border-radius: 14px; }
+.alert-demo p, .alert-rules p, .alert-empty p, .alert-overview, .alert-foot, .alert-channel small {
+  font-size: 13px; color: #546967; margin-top: 5px;
+}
+.alert-channel small { display: block; }
+.alert-demo .btn, .alert-incident .btn, .alert-channel .btn { flex: none; }
+.alert-code { font: 12px var(--mono); color: #476378; }
+.alert-tabs { padding: 0 22px; gap: 22px; border-bottom: 1px solid var(--line); }
+.alert-tabs .btn { border-radius: 0; border: 0; border-bottom: 3px solid transparent; padding: 16px 3px 13px; color: var(--muted); min-height: 52px; }
+.alert-tabs .btn[aria-pressed=true] { color: var(--deep); border-color: var(--g); font-weight: 650; }
+.alert-tabs span { border-radius: 50px; background: #ffe8df; color: #a43914; padding: 1px 6px; font-size: 11px; }
+.alert-overview, .alert-foot { padding: 14px 24px; margin: 0; background: var(--light); }
+.alert-overview b { color: var(--body); }
+.alert-empty { text-align: center; padding: 60px 20px 68px; }
+.alert-empty > div, .alert-mark { display: grid; place-items: center; background: var(--mint); color: var(--g); width: 48px; height: 48px; border-radius: 50%; margin: 0 auto 14px; }
+.alert-empty .btn { margin-top: 19px; }
+.alert-incident, .alert-delivery { padding: 20px 24px; border-top: 1px solid var(--line); }
+.alert-incident > div:nth-child(2) { flex: 1; }
+.alert-mark { flex: none; width: 37px; height: 37px; margin: 0; align-self: flex-start; }
+.alert-incident.open .alert-mark { background: #ffefe4; color: #b44d11; }
+.alert-incident p, .alert-delivery p { color: var(--body); margin: 3px 0; }
+.alert-incident small, .alert-delivery small { color: var(--muted); }
+.alert-rules > section, .alert-save { border-bottom: 1px solid var(--line); padding: 22px 24px; }
+.alert-rules .toggle { margin-top: 14px; }
+.alert-rules section > .toggle:first-child, .alert-channel .toggle { margin: 0; }
+.alert-rules .toggle span { min-width: 0; }
+.alert-rules a { color: var(--g); }
+.alert-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(145px,1fr)); max-width: 620px; margin-top: 16px; }
+.alert-channel { margin-top: 18px; }
+.alert-save { justify-content: flex-end; }
+@media (max-width: 620px) {
+  .sectionHead:has(+ .alerts) { flex-direction: column; align-items: flex-start; margin-bottom: 16px; }
+  .sectionHead:has(+ .alerts) .tools { flex-wrap: wrap; }
+  .alert-tabs { gap: 0; justify-content: space-between; padding: 0 8px; }
+  .alert-tabs .btn { font-size: 12px; padding-inline: 1px; gap: 3px; }
+  .alert-demo, .alert-incident, .alert-delivery, .alert-channel { flex-wrap: wrap; }
+  .alert-rules > section, .alert-demo, .alert-incident, .alert-delivery, .alert-overview, .alert-foot, .alert-save { padding: 16px; }
+  .alert-incident > div:nth-child(2) { flex-basis: calc(100% - 56px); }
+  .alert-incident .btn { margin-left: 49px; }
+  .alert-empty { padding: 36px 16px 42px; }
+  .alert-fields { grid-template-columns: 1fr; }
+  .alert-channel > div, .alert-channel .toggle { max-width: 100%; }
+}

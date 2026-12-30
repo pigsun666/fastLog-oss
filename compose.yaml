@@ -6,6 +6,13 @@ services:
     environment:
       - FASTLOG_OSS_ADMIN_TOKEN
       - FASTLOG_OSS_VIEWER_TOKEN
+      - FASTLOG_OSS_ALERT_WEBHOOK
+      - FASTLOG_OSS_ALERT_SMTP_HOST
+      - FASTLOG_OSS_ALERT_SMTP_PORT
+      - FASTLOG_OSS_ALERT_SMTP_USER
+      - FASTLOG_OSS_ALERT_SMTP_PASSWORD
+      - FASTLOG_OSS_ALERT_FROM
+      - FASTLOG_OSS_ALERT_TO
     volumes:
       # The image seeds an empty, UID 10001-owned instance subdirectory.
       - fastlog-state:/var/lib/fastlog-oss

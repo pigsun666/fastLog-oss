@@ -6,6 +6,7 @@ const paths = {
   apps: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   host: 'M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM4 14h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 6.5h.6M7 17.5h.6',
   logs: 'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4',
+  bell: 'M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 21h4',
   monitor: 'M3 4h18v14H3zM1 12h6l2-4 4 7 2-4h8M9 21h6',
   release:
     'M13 5c2-2 5-3 8-3 0 3-1 6-3 8l-6 6-5-5zM8 10H3l4-4 5 .2M13 15v5l4-4-.2-5m-9 5c0 3-3 4-6 5 1-3 2-6 5-6m8-7a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
@@ -212,6 +213,7 @@ const settings = [
   ['hosts', '服务器与账号', 'host'],
   ['sources', '日志来源', 'folder'],
   ['checks', '监控设置', 'pulse'],
+  ['alerts', '告警与通知', 'bell'],
   ['system', '系统与访问', 'settings'],
   ['backups', '备份与恢复', 'save'],
   ['audit', '配置历史', 'history'],

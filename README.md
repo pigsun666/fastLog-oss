@@ -2,7 +2,7 @@
 
 面向小型运维团队的文件日志查看、应用发布与基础监控控制台。一个 Python 进程提供网页和接口。配置与任务落盘，无需外部数据库或前端构建工具。
 
-**0.8.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
+**0.9.0 本地测试版** · [新手操作](docs/QUICK_START.md) · [Linux 验证](docs/LINUX_VALIDATION.md) · [已有项目接入与交还](docs/ADOPTION.md) · [验收记录](docs/LOCAL_ACCEPTANCE.md) · [配置中心与发布诊断](docs/PATCH_021.md) · [Python 与 Compose 验收指南](docs/PHASE2.md) · [安装与升级](docs/INSTALL.md) · [从建应用到发布](docs/TESTING.md) · [配置与恢复](docs/OPERATIONS.md) · [English](docs/EN.md)
 
 ## 第一次接入
 
@@ -18,6 +18,12 @@
 只有部署需要选择项目类型。填网址只会添加监控，不会创建应用。保存部署设置后可以跳过日志和监控，以后在「我的应用」右侧点「…」再关联。发布时的验证独立执行。
 
 第一次使用可打开[接入指引](static/guide.html)或[使用说明](docs/QUICK_START.md)。在表单旁打开指引，会保留已填内容。
+
+## 运维告警与通知
+
+已有定期监控时，打开 **配置中心 → 告警与通知 → 告警设置**，开启后选择关注的服务。可选本机 CPU、内存和磁盘用量。持续异常只提醒一次，连续正常后再提醒恢复。告警默认关闭，开启后可只保存在控制台。邮件和 Webhook 需要单独配置，告警不会触发发布、回退或重启。
+
+先在本机运行 `python scripts/demo_alerts.py`，按终端提示登录临时控制台。点「模拟故障」，确认告警，再点「恢复正常」。两条消息都只送到本机模拟收件箱。[操作步骤](docs/QUICK_START.md#告警与通知) · [配置外发](docs/OPERATIONS.md#通知渠道) · [本机演练](docs/TESTING.md#订单-api-告警演练)
 
 ## 多台服务器分批更新
 

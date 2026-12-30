@@ -26,6 +26,7 @@
       <h2>第一次用</h2>
       <a href="#start">快速上手与订单示例</a>
       <a href="#watch">日志、监控与服务器</a>
+      <a href="#alerts">异常时提醒我</a>
       <h2>接入自己的项目</h2>
       <a href="#choose">部署新项目或接入已有项目</a>
       <a href="#java">Java 服务怎么填</a>
@@ -41,7 +42,7 @@
       <a href="#words">字段速查</a>
     </nav>
     <label class="compact">切换指引<select aria-label="切换指引"></select></label>
-    <small>适用版本　v0.8.0<br>此页只做讲解，不连接业务服务。</small>
+    <small>适用版本　v0.9.0<br>此页只做讲解，不连接业务服务。</small>
   </aside>
   <main tabindex="-1">
     <section id="start">
@@ -127,6 +128,7 @@
       </dl>
       <details><summary>浏览器能打开，为什么检查失败？</summary><p>公网检查从运行 FastLog 的电脑发出，可能遇到登录、跳转或内网限制。网站也可能通过 Caddy 转到另一台机器。请向维护者核对实际主机、端口和路径。不要为了检查把内网服务开放到公网。</p></details>
       <details><summary>填完网址，为什么没有发布按钮？</summary><p>网址只用来检查能否访问。FastLog 无法靠一个网址找到程序、判断版本或更新文件。要更新程序，请回配置中心选<a href="#choose">部署应用</a>。已配置过的应用可直接去发布控制台。</p></details>
+      <p>希望服务出问题时收到提醒？保存监控后，再去<a href="#alerts">开启告警</a>。</p>
       <h2>添加服务器</h2>
       <ol>
         <li>点<b>添加服务器</b>，在「新增 Linux 主机」窗口填写主机名称、ID、地址和 SSH 端口。这里用的是登录端口，通常为 <code>22</code>。请以服务器实际设置为准。</li>
@@ -140,6 +142,27 @@
       <p>在「服务器与账号」选<b>查找已有项目</b>，填写放项目的文件夹，例如 <code>/srv/projects</code>。查找当前文件夹和下一层，最多 48 个文件夹。已有目录授权时，优先在原范围内找。切换到其他范围需要重新确认，会关闭以前的试运行与接管权限。</p>
       <p>Linux 可以勾选「也核对 Linux 服务」。同目录的服务、文件里出现的 Uvicorn 或 Gunicorn 都是线索，不能证明这就是你要接管的程序。选中项目后点<b>核对并接入</b>，接着检查端口和启动方式。只发现脚本时不会执行它。</p>
       <a class="forward" href="#choose">准备好程序，要部署应用 →</a>
+    </section>
+
+    <section id="alerts">
+      <div class="kicker">配置中心　/　告警与通知</div>
+      <h1>服务出问题时，怎么提醒我？</h1>
+      <p class="lead">监控负责定期检查。告警负责在连续几次都不正常时提醒你。它不会发布程序、自动重启或修改网站。</p>
+      <h2>先在控制台里看提醒</h2>
+      <ol>
+        <li>先到「监控设置」确认已开启定期监控，并有需要关注的项目。没有的话，先<a href="#watch">添加一个监控</a>。</li>
+        <li>进入<b>配置中心 → 告警与通知 → 告警设置</b>，打开「开启告警」。选好服务，先保留默认的连续 3 次异常、2 次正常，点「保存设置」。</li>
+        <li>在「运维监控」看还有几个服务没恢复。点「告警与通知」查看原因和时间。点「我知道了」表示已看到，服务仍会继续检查。</li>
+        <li>服务连续通过检查后，到「告警历史」看恢复时间。停用监控时会显示「已结束」，表示不再检查，无法判断服务是否已恢复。</li>
+      </ol>
+      <div class="tip"><b>先用订单 API 试试。</b> 在项目目录运行 <code>python scripts/demo_alerts.py</code>。打开临时控制台，点「模拟故障」，等告警出现后点「我知道了」，再点「恢复正常」。演练每 2 秒检查一次，所有通知只送到本机模拟收件箱。</div>
+      <h2>离开页面后也想收到通知</h2>
+      <p>请维护者给运行 FastLog 的进程设置下列环境变量并重启 FastLog。在「告警设置」点「发送测试」，收到后再打开相应开关并保存。只看站内告警可跳过。</p>
+      <details><summary>邮件怎么配？</summary><p>填写发信服务器域名 <code>FASTLOG_OSS_ALERT_SMTP_HOST</code>、账号 <code>FASTLOG_OSS_ALERT_SMTP_USER</code> 和授权码 <code>FASTLOG_OSS_ALERT_SMTP_PASSWORD</code>。发信和收件地址分别用 <code>FASTLOG_OSS_ALERT_FROM</code>、<code>FASTLOG_OSS_ALERT_TO</code>，各一个邮箱。使用连接时即加密的 SMTP，默认端口 465，可用 <code>FASTLOG_OSS_ALERT_SMTP_PORT</code> 指定。</p></details>
+      <details><summary>Webhook 是什么？</summary><p>如果团队已有能接收通用 JSON 消息的通知服务，可用 <code>FASTLOG_OSS_ALERT_WEBHOOK</code> 设置接收地址。使用公网 HTTPS 域名的 443 端口，不跟随跳转。普通网页和要求专用格式的群机器人无法直接使用。请勿在页面或代码中粘贴含密钥的地址。</p></details>
+      <details><summary>维护时不想收到提醒</summary><p>点「暂停通知 1 小时」。期间仍会在控制台记录，时间到了自动恢复，也能提前点「恢复通知」。不会补发暂停期间的消息，已经交给通知服务的消息无法撤回。</p></details>
+      <details><summary>有告警却没收到消息</summary><p>检查通知开关和「通知记录」。已发送表示通知服务接收了请求。请再看邮箱、垃圾邮件或团队接收端。如果显示发送失败，确认没有收到且问题已修好，再点「重试」。按下「发送测试」会单独发一条，即使暂停了自动通知。</p></details>
+      <a class="forward" href="#watch">返回监控设置说明 →</a>
     </section>
 
     <section id="choose">

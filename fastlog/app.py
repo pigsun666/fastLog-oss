@@ -25,6 +25,7 @@ from . import (
     policy,
 )
 from .adoptions import Adoptions
+from .alerts import AlertCenter
 from .auth import Sessions
 from .config import Config
 from .releases import Releases, safe
@@ -36,7 +37,7 @@ def error(msg, status=400):
     return JSONResponse({"detail": msg}, status_code=status)
 
 
-def create_app(home=None, *, sample=False):
+def create_app(home=None, *, sample=False, alert_transport=None):
     store = Storage(home)
     with store.exclusive():
         cfg = Config(store, sample=sample)
@@ -44,7 +45,8 @@ def create_app(home=None, *, sample=False):
     queue = Releases(cfg)
     adoption = Adoptions(queue)
     queue.adoption = adoption
-    sampler = monitor.Monitor(cfg.current)
+    alerts = AlertCenter(cfg, alert_transport)
+    sampler = monitor.Monitor(cfg.current, alerts)
     cfg.refresh = sampler.refresh
 
     @asynccontextmanager
@@ -54,11 +56,13 @@ def create_app(home=None, *, sample=False):
                 raise RuntimeError("启动时配置已改变，请重新启动")
             queue.recover()
             adoption.recover()
+            alerts.start()
             sampler.start()
             try:
                 yield
             finally:
                 sampler.stop()
+                alerts.stop()
                 if adoption.thread:
                     adoption.thread.join()
                 if queue.thread:
@@ -69,6 +73,9 @@ def create_app(home=None, *, sample=False):
     app.state.releases = queue
     app.state.sessions = sessions
     app.state.adoption = adoption
+    app.state.alerts = alerts
+    app.state.sampler = sampler
+    app.include_router(alerts.router(sessions))
     app.include_router(adoption.router(sessions))
     app.include_router(queue.batches.router(sessions))
     app.include_router(github.router(queue, sessions))
@@ -166,6 +173,8 @@ def create_app(home=None, *, sample=False):
                 data["caddyView"] = True
                 data["backupCenter"] = True
                 data["batchRelease"] = True
+                data["alertCenter"] = True
+                data["alertUnread"] = alerts.summary()["unread"]
                 adoption.state(data)
                 if demo := getattr(app.state, "demo", None):
                     data["demo"] = demo
@@ -181,7 +190,10 @@ def create_app(home=None, *, sample=False):
 
     @app.get("/api/monitor")
     def status(role=user):
-        return sampler.snapshot()
+        result = sampler.snapshot()
+        if role == "admin":
+            result["alerts"] = alerts.summary()
+        return result
 
     @app.get("/api/probe")
     def probe(

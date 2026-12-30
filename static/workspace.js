@@ -32,6 +32,7 @@ import {
   go,
 } from './common.js';
 
+import { alertSummary } from './alerts.js';
 import { streams, sourceChoices, streamReader } from './output.js';
 const encodings = ['UTF-8', 'UTF-8-SIG', 'GBK', 'GB2312'];
 let timer, controller, searchController, work;
@@ -543,6 +544,7 @@ function monitorViews(m) {
     stale: '采样已过期，请检查采集服务',
   }[m.status];
   return (
+    (admin() && m.alerts ? alertSummary(m.alerts) : '') +
     (status ? note(status, m.status === 'pending' ? '' : 'warn') : '') +
     (m.status === 'disabled'
       ? ''

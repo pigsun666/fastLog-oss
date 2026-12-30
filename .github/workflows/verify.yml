@@ -46,6 +46,7 @@ jobs:
           python -m playwright install --with-deps chromium
           python tests/quick_browser.py
           python tests/monitor_browser.py
+          python tests/alerts_browser.py
           python tests/browser_flow.py
           python tests/github_browser.py
           python tests/caddy_browser.py

@@ -48,6 +48,7 @@ import { inventoryAction, inventoryPage, inventoryValue, initInventory } from '.
 import { caddyAction, caddyPage, caddyValue, initCaddy } from './caddy.js';
 import { backupAction, backupPage, backupValue, openBackups } from './backups.js';
 import { openBatches, batchPage, batchAction, batchValue } from './batches.js';
+import { alertAction, alertPage, alertValue, openAlerts, leaveAlerts, startAlertBadge, updateAlertBadge } from './alerts.js';
 import { composeAction } from './compose-view.js';
 
 function top() {
@@ -69,6 +70,7 @@ function top() {
 function side() {
   return `<aside class="sidebar"><div class="sTitle">配置中心</div><div class="sideItems">${settings
     .filter(([k]) => k !== 'backups' || S.backupCenter)
+    .filter(([k]) => k !== 'alerts' || S.alertCenter)
     .map(([k, t, i]) =>
       B(
         'nav:' + k,
@@ -114,9 +116,10 @@ function show(move = false) {
       : ['logs', 'monitor'].includes(p)
       ? workspace()
       : `<div class="layout">${side()}<main class="content">${banner}${
-          p === 'backups' ? backupPage() : p === 'caddy' ? caddyPage() : p === 'inventory' ? inventoryPage() : p === 'overview' ? overviewPage() : p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
+          p === 'alerts' ? alertPage() : p === 'backups' ? backupPage() : p === 'caddy' ? caddyPage() : p === 'inventory' ? inventoryPage() : p === 'overview' ? overviewPage() : p === 'deploy' ? deploymentPage() : ['apps', 'myApps'].includes(p) ? applications() : configuration()
         }<div class="error" id="error" role="alert"></div></main></div>`;
   $('#app').innerHTML = top() + html;
+  if (admin() && S.alertCenter) updateAlertBadge(S.alertUnread);
   document.title =
     (p === 'adopt'
       ? '接入已有项目'
@@ -136,6 +139,7 @@ async function navigate(page, id) {
   if (!admin() && !['logs', 'monitor'].includes(page)) return;
   if (S.w) return discardWizard(() => go(page, id));
   if (S.page === 'adopt' && !leaveJoin(() => go(page, id))) return;
+  if (!leaveAlerts(() => go(page, id))) return;
   leaveWorkspace();
   close();
   S.pageVersion++;
@@ -146,6 +150,7 @@ async function navigate(page, id) {
   S.filter = '全部环境';
   S.statusFilter = 'all';
   S.subtab = 'pending';
+  if (page === 'alerts') return openAlerts();
   if (page === 'batches') return openBatches(id);
   S.batch = null;
   if (page === 'adopt') return openJoin(id);
@@ -212,6 +217,7 @@ async function connect(s) {
     if (!s.role) return login(s);
     S.role = s.role;
     if (await refresh()) {
+      if (admin() && S.alertCenter) startAlertBadge();
       const onboarding = admin() && resumeJoin();
       S.followRun = !!S.activeTask && !activeJoin();
       if (onboarding && !S.followRun) return go('adopt', onboarding);
@@ -240,6 +246,7 @@ async function act(k, id, param) {
   if (k === 'log') return go('logs', id === 'output' && param ? 'output:' + param : id);
   if (k === 'open') return go('release', id);
   if (admin()) {
+    if (k === 'alert') return alertAction(id, param);
     if ((await composeAction(k, id, param)) !== false) return;
     if (k === 'grant') return reviewGrant(id, param);
     if ((await batchAction(k, id)) !== false) return;
@@ -267,6 +274,7 @@ function change(el) {
     return;
   }
   if (admin()) {
+    if (k.startsWith('alert.')) return alertValue(k.slice(6),v);
     if (batchValue(k,v) !== false) return;
     if (backupValue(k,v) !== false) return;
     if (caddyValue(k,v) !== false) return;

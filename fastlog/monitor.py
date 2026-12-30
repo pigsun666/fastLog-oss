@@ -264,7 +264,8 @@ def _targets(cfg):
 class Monitor:
     """A slow or unavailable SSH target cannot stall local sampling or requests."""
 
-    def __init__(self, get_cfg):
+    def __init__(self, get_cfg, alerts=None):
+        self.alerts = alerts
         self.get_cfg = get_cfg
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -294,22 +295,38 @@ class Monitor:
             self._thread.join(timeout=3)
 
     def refresh(self):
+        if self.alerts:
+            self._record(self.alerts.refresh)
         self._wake.set()
+
+    @staticmethod
+    def _record(method, *args):
+        try:
+            method(*args)
+        except (OSError, ValueError):
+            logging.getLogger(__name__).warning("告警记录更新失败，请检查数据目录")
 
     def _run(self):
         pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="probe")
+        due = 0.0
         try:
             while not self._stopped.is_set():
                 self._wake.clear()
                 try:
-                    self._sample(self.get_cfg(), pool)
+                    # A configuration refresh may update the display early. Only
+                    # scheduled rounds count towards an alert or recovery.
+                    scheduled = time.monotonic() >= due
+                    if scheduled:
+                        due = time.monotonic() + INTERVAL
+                    self._sample(self.get_cfg(), pool, scheduled=scheduled)
                 except (OSError, ValueError, RuntimeError, psutil.Error):
                     logging.getLogger(__name__).warning("监控采样未完成，稍后重试")
-                self._wake.wait(INTERVAL)
+                self._wake.wait(max(0, due - time.monotonic()))
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
-    def _sample(self, cfg, pool):
+    def _sample(self, cfg, pool, *, scheduled=True):
+        context = self.alerts.begin(cfg) if self.alerts and scheduled else None
         runtime = cfg["runtime"] if cfg.get("monitor") else None
         with self._lock:
             if self._runtime != runtime:
@@ -326,6 +343,7 @@ class Monitor:
             return
 
         resources = {}
+        fresh_disk = False
         now = time.monotonic()
         if runtime in NATIVE:
             paths = cfg.get("settings", {}).get("disks", [])
@@ -333,14 +351,17 @@ class Monitor:
             if (
                 self._disk_key != paths
                 or self._disk_time is None
-                or now - self._disk_time >= DISK_INTERVAL
+                or (scheduled and now - self._disk_time >= DISK_INTERVAL)
             ):
                 try:
                     disks = _disks(paths)
+                    fresh_disk = True
                 except (OSError, psutil.Error):
                     disks = []
                 self._disk_time, self._disk_key = now, paths
             resources = _resources(disks, self._last is not None)
+            if context:
+                self._record(self.alerts.resources, context, resources, fresh_disk)
 
         targets = {_sample_key(a): (a, h) for a, h in _targets(cfg)}
         stamp = _now()
@@ -366,17 +387,25 @@ class Monitor:
                 if key not in self._pending:
                     future = pool.submit(_service, *target)
                     self._pending[key] = (target, future)
-                    future.add_done_callback(lambda f, key=key: self._save(key, f))
+                    future.add_done_callback(
+                        lambda f, key=key: self._save(key, f, context, now)
+                    )
 
-    def _save(self, key, future):
+    def _save(self, key, future, context=None, started=None):
         with self._lock:
             current = self._pending.get(key)
             if current is None or current[1] is not future:
                 return
             del self._pending[key]
-            if future.cancelled() or future.exception() is not None:
+            failed = future.cancelled() or future.exception() is not None
+            row = None if failed else future.result()
+            if context and not self._stopped.is_set():
+                fresh = not failed and time.monotonic() - started < STALE_AFTER
+                self._record(
+                    self.alerts.service, context, current[0], row if fresh else None
+                )
+            if failed:
                 return
-            row = future.result()
             previous = self._samples.get(key)
             if previous:
                 before = previous[2]

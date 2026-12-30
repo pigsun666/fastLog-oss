@@ -1392,6 +1392,7 @@ export function configuration() {
       head(
         '监控设置',
         '单独管理网址、服务和端口。' + joinGuide('watch'),
+        (S.alertCenter ? B('nav:alerts', '告警与通知', '', 'bell') : '') +
         B('nav:monitor', '查看监控', '', 'pulse') + B('qGoal:status', '添加监控', 'primary', 'plus')
       ) +
       `<section class="card pad"><div class="between">${toggle('admin.monitor', d.monitor, '开启定期监控', '同时控制本机资源采样。关闭后仍会执行发布验证。')}${save}</div>
