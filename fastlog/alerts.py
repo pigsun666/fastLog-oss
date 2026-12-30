@@ -22,6 +22,7 @@ Count = Annotated[int, Field(strict=True, ge=1, le=10)]
 Percent = Annotated[int, Field(strict=True, ge=0, le=100)]
 CHANNELS = ("webhook", "email")
 MAX_DELIVERIES = 200
+STOPPED = "服务已停止"
 LOG = logging.getLogger(__name__)
 
 
@@ -130,7 +131,7 @@ def _observation(a, row):
     if not row:
         return None
     if row.get("state") == "stopped":
-        return "服务已停止"
+        return STOPPED
     if a.get("probe", "none") == "none":
         return "" if row.get("state") == "running" else None
     if row.get("tcp") == "failed":
@@ -155,6 +156,8 @@ class AlertCenter:
         self.stopped = threading.Event()
         self.thread = None
         self.streaks = {}
+        # Mute updates the admin revision, but in-flight samples still count.
+        self.rules_epoch = 0
         self.default_drives = None
         self.state = Ledger()
         self.problem = ""
@@ -291,12 +294,19 @@ class AlertCenter:
                 and cfg.get("monitor")
                 and self.state.settings.enabled
             ):
-                return (cfg, self.state.rev)
+                return (cfg, self.rules_epoch)
 
     def service(self, context, target, row):
         a, h = target
         key, signature = _target(a, h)
-        self._observe(context, key, signature, a["name"], _observation(a, row))
+        self._observe(
+            context,
+            key,
+            signature,
+            a["name"],
+            _observation(a, row),
+            running=bool(row and row.get("state") == "running"),
+        )
 
     def resources(self, context, resources, fresh_disk):
         rules = self.state.settings
@@ -305,11 +315,11 @@ class AlertCenter:
             ("memory", "本机内存", rules.memory, resources["memory"]["percent"]),
         ]
         if fresh_disk:
-            cfg, rev = context
+            cfg, epoch = context
             if rules.disk and not cfg["settings"].get("disks"):
                 drives = {d["drive"] for d in resources["disks"]}
                 with self.lock:
-                    if cfg is not self.cfg.current() or rev != self.state.rev:
+                    if cfg is not self.cfg.current() or epoch != self.rules_epoch:
                         return
                     if drives != self.default_drives:
                         self.default_drives = drives
@@ -336,17 +346,28 @@ class AlertCenter:
                 )
                 self._observe(context, key, str(limit), name, reason)
 
-    def _observe(self, context, key, sig, name, reason):
+    def _observe(self, context, key, sig, name, reason, *, running=True):
         with self.lock:
-            cfg, rev = context
+            cfg, epoch = context
             rules = self.state.settings
             if (
                 self.stopped.is_set()
                 or cfg is not self.cfg.current()
-                or rev != self.state.rev
+                or epoch != self.rules_epoch
                 or key in rules.excluded
             ):
                 return
+            # A different process may answer at the same port. After a stop,
+            # require the configured service to be running as well as reachable.
+            if (
+                reason == ""
+                and not running
+                and any(
+                    item.key == key and item.reason == STOPPED
+                    for item in self.state.active
+                )
+            ):
+                reason = None
             last, count = self.streaks.get(key, (sig, 0))
             if last != sig or reason is None:
                 count = 0
@@ -503,6 +524,7 @@ class AlertCenter:
                 names=[x.name for x in self.state.active[:3]],
                 unread=sum(not x.ackAt for x in self.state.active),
                 mutedUntil=self.state.mutedUntil,
+                muted=self.state.mutedUntil > time.time(),
                 problem=self.problem,
             )
 
@@ -519,6 +541,7 @@ class AlertCenter:
                 )
             return {
                 **data,
+                "muted": book.mutedUntil > time.time(),
                 "targets": [
                     dict(key=t["key"], name=t["name"]) for t in targets.values()
                 ],
@@ -560,6 +583,7 @@ class AlertCenter:
                         raise ValueError("请先在服务器上配置所选通知渠道")
                 book.settings, book.rev = rules, uid()
                 self._reconcile(book)
+                self.rules_epoch += 1
                 self.streaks.clear()
             elif isinstance(request, Mute):
                 if request.minutes not in (0, 60):

@@ -153,11 +153,11 @@
         <li>先到「监控设置」确认已开启定期监控，并有需要关注的项目。没有的话，先<a href="#watch">添加一个监控</a>。</li>
         <li>进入<b>配置中心 → 告警与通知 → 告警设置</b>，打开「开启告警」。选好服务，先保留默认的连续 3 次异常、2 次正常，点「保存设置」。</li>
         <li>在「运维监控」看还有几个服务没恢复。点「告警与通知」查看原因和时间。点「我知道了」表示已看到，服务仍会继续检查。</li>
-        <li>服务连续通过检查后，到「告警历史」看恢复时间。停用监控时会显示「已结束」，表示不再检查，无法判断服务是否已恢复。</li>
+        <li>服务连续通过检查后，到「告警历史」看恢复时间。如果告警原因是「服务已停止」，还要等到服务确认重新运行。停用监控时会显示「已结束」，表示不再检查，无法判断服务是否已恢复。</li>
       </ol>
       <div class="tip"><b>先用订单 API 试试。</b> 在项目目录运行 <code>python scripts/demo_alerts.py</code>。打开临时控制台，点「模拟故障」，等告警出现后点「我知道了」，再点「恢复正常」。演练每 2 秒检查一次，所有通知只送到本机模拟收件箱。</div>
       <h2>离开页面后也想收到通知</h2>
-      <p>请维护者给运行 FastLog 的进程设置下列环境变量并重启 FastLog。在「告警设置」点「发送测试」，收到后再打开相应开关并保存。只看站内告警可跳过。</p>
+      <p>请维护者给运行 FastLog 的进程设置下列环境变量并重启 FastLog。在「告警设置」点「发送测试」，收到后再打开相应开关并保存。有未保存的修改时，结果直接显示在渠道下方，不会清空表单。只看站内告警可跳过。</p>
       <details><summary>邮件怎么配？</summary><p>填写发信服务器域名 <code>FASTLOG_OSS_ALERT_SMTP_HOST</code>、账号 <code>FASTLOG_OSS_ALERT_SMTP_USER</code> 和授权码 <code>FASTLOG_OSS_ALERT_SMTP_PASSWORD</code>。发信和收件地址分别用 <code>FASTLOG_OSS_ALERT_FROM</code>、<code>FASTLOG_OSS_ALERT_TO</code>，各一个邮箱。使用连接时即加密的 SMTP，默认端口 465，可用 <code>FASTLOG_OSS_ALERT_SMTP_PORT</code> 指定。</p></details>
       <details><summary>Webhook 是什么？</summary><p>如果团队已有能接收通用 JSON 消息的通知服务，可用 <code>FASTLOG_OSS_ALERT_WEBHOOK</code> 设置接收地址。使用公网 HTTPS 域名的 443 端口，不跟随跳转。普通网页和要求专用格式的群机器人无法直接使用。请勿在页面或代码中粘贴含密钥的地址。</p></details>
       <details><summary>维护时不想收到提醒</summary><p>点「暂停通知 1 小时」。期间仍会在控制台记录，时间到了自动恢复，也能提前点「恢复通知」。不会补发暂停期间的消息，已经交给通知服务的消息无法撤回。</p></details>

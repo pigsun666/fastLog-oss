@@ -414,3 +414,55 @@ def test_port_and_url_alerts(admin, samples, probe, initial, healthy, monkeypatc
     assert sample(admin)["active"][0]["reason"]
     samples.independent = healthy
     assert sample(admin)["history"][0]["status"] == "resolved"
+
+
+def test_mute_while_checking_preserves_success_between_failures(admin, samples):
+    apply(admin)
+    before = enable(admin, failures=2)
+    assert not sample(admin)["active"]
+    samples.independent = GOOD
+    pending = Future()
+    rows = []
+
+    def submit(fn, *args):
+        rows.append(fn(*args))
+        return pending
+
+    app = admin.app.state
+    app.sampler._sample(app.cfg.current(), SimpleNamespace(submit=submit))
+    post(admin, "alerts", action="mute", rev=before["rev"], minutes=60)
+    pending.set_result(rows[0])
+    samples.independent = BAD
+    assert not sample(admin)["active"]
+    assert sample(admin)["active"][0]["key"] == "monitor:orders"
+
+
+def test_stopped_service_needs_confirmed_running_before_recovery(
+    admin, samples, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(schema, "systemd", lambda: True)
+    monkeypatch.setattr(
+        monitor.engine, "check", lambda *args: dict(checks=[], warnings=[])
+    )
+    service = SimpleNamespace(state="stopped")
+    monkeypatch.setattr(monitor.engine, "service_state", lambda *args: service.state)
+    item = {
+        **TARGET,
+        "mode": "systemd",
+        "unit": "orders.service",
+        "path": str(tmp_path / "orders.jar"),
+        "monitor": True,
+    }
+    apply(admin, item, kind="apps")
+    enable(admin, recoveries=2)
+    samples.app = BAD
+    incident = sample(admin)["active"][0]
+    assert incident["reason"] == "服务已停止"
+    samples.app = GOOD
+    service.state = "running"
+    assert sample(admin)["active"]
+    service.state = "unknown"
+    assert sample(admin)["active"] and not alerts(admin)["history"]
+    service.state = "running"
+    assert sample(admin)["active"]
+    assert sample(admin)["history"][0]["status"] == "resolved"

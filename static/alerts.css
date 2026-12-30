@@ -20,6 +20,7 @@
   font-size: 13px; color: #546967; margin-top: 5px;
 }
 .alert-channel small { display: block; }
+.alert-test:not(:empty) { margin-top: 8px; font-size: 13px; color: var(--body); }
 .alert-demo .btn, .alert-incident .btn, .alert-channel .btn { flex: none; }
 .alert-code { font: 12px var(--mono); color: #476378; }
 .alert-tabs { padding: 0 22px; gap: 22px; border-bottom: 1px solid var(--line); }

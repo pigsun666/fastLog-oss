@@ -234,9 +234,12 @@ def test_write_failure_pauses_sending_and_preserves_last_record(
 def test_mute_expires_without_replaying_skipped_alerts(admin, receiver, monkeypatch):
     enable(admin, webhook=True)
     paused = command(admin, "mute", minutes=60)
+    assert paused["muted"] and admin.get("/api/alerts/summary").json()["muted"]
     monkeypatch.setattr(
         module, "time", type("Clock", (), {"time": lambda: paused["mutedUntil"] + 1})
     )
     sample(admin)
+    assert not alerts(admin)["muted"]
+    assert not admin.get("/api/alerts/summary").json()["muted"]
     assert completed(admin)[0]["status"] == "sent"
     assert len(receiver.calls) == 1

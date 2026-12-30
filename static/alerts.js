@@ -5,7 +5,7 @@ import {
 
 const endpoint = '/api/alerts';
 const current = v => v && S.page === 'alerts' && S.alertView === v && S.role === 'admin';
-const quiet = d => d.mutedUntil > Date.now() / 1000;
+const quiet = d => d.muted;
 const channels = { email: '邮件', webhook: 'Webhook' };
 const event = { firing: '发生异常', resolved: '恢复正常', test: '测试通知' };
 const delivery = { queued: '等待发送', sending: '发送中', skipped: '未发送', sent: '已发送', failed: '发送失败' };
@@ -75,10 +75,9 @@ async function refreshAlerts(v, force = false) {
   try {
     const data = await api(endpoint);
     if (!current(v) || v.seq !== seq) return;
-    const changed = v.error || JSON.stringify(data) !== JSON.stringify(v.data) || quiet(data) !== v.quiet;
+    const changed = v.error || JSON.stringify(data) !== JSON.stringify(v.data);
     acceptData(v, data);
     v.error = '';
-    v.quiet = quiet(data);
     if (changed || force) render();
   } catch (e) {
     if (!current(v) || v.seq !== seq) return;
@@ -158,13 +157,44 @@ function activeList(d) {
 
 function deliveryRow(row, d) {
   const key = row.key;
-  const name = d.targets.find(t => t.key === key)?.name || key;
+  const name = [...d.active, ...d.history].find(item => item.id === row.incident)?.name || key;
   const color = row.status === 'sent' ? 'green' : row.status === 'failed' ? 'prod' : '';
   return `<article class="alert-delivery"><div>
     <div class="alert-line"><b>${esc(channels[row.channel])} · ${event[row.event]}</b>${badge(delivery[row.status],color)}</div>
     <p>${name ? esc(name) + ' · ' : ''}${esc(row.detail)}</p>
     <small>${when(row.at)}${row.attempts > 1 ? ' · 共尝试 ' + row.attempts + ' 次' : ''}</small></div>
     ${row.retryable && d.channels[row.channel].configured ? button('retry:' + row.id,'重试','','reset') : ''}</article>`;
+}
+
+// Only replace this channel's status line, never the draft or the selected inputs.
+function testResult(row) {
+  if (!row) return '';
+  const label = row.status === 'sent' && S.demo?.alerts ? '模拟收件箱已接收' : row.detail;
+  return badge(delivery[row.status], row.status === 'sent' ? 'green' : row.status === 'failed' ? 'prod' : '') +
+    ' ' + esc(label || '正在发送测试通知…');
+}
+
+function showTest(v, row, attempts = 0) {
+  if (!current(v) || v.tab !== 'settings') return;
+  const key = row.channel;
+  v.tests[key] = row;
+  const line = $('#alert-test-' + key);
+  line.innerHTML = testResult(row);
+  if (!['queued','sending'].includes(row.status)) return;
+  if (attempts >= 20) {
+    line.textContent = '暂时没有收到结果，可稍后在通知记录中核对。';
+    return;
+  }
+  setTimeout(async () => {
+    const live = () => current(v) && v.tab === 'settings' && v.tests[key] === row;
+    if (!live()) return;
+    try {
+      const data = await api(endpoint);
+      if (live()) showTest(v, data.deliveries.find(d => d.id === row.id) || row, attempts + 1);
+    } catch {
+      if (live()) showTest(v, row, attempts + 1);
+    }
+  }, 1200);
 }
 
 function rules(v, d) {
@@ -189,7 +219,8 @@ function rules(v, d) {
       const c = d.channels[k];
       return `<div class="alert-channel">${c.configured || r[k] ? toggle('alert.'+k,r[k],channels[k],esc(c.hint)) :
         `<div><b>${channels[k]}</b><small>${esc(c.hint)}</small></div>`}
-        ${c.configured ? button('test:'+k,'发送测试','','bell') : badge('未配置')}</div>`;
+        ${c.configured ? button('test:'+k,'发送测试','','bell') : badge('未配置')}</div>
+        <div id="alert-test-${k}" class="alert-test" role="status">${testResult(v.tests[k])}</div>`;
     }).join('')}</section>
     <div class="alert-save">${button('cancel','取消','plain')}${button('save','保存设置','primary','save')}</div>
   </div>`;
@@ -198,7 +229,7 @@ function rules(v, d) {
 export function alertPage() {
   const v = S.alertView, d = v.data;
   const actions = (d?.settings.enabled && v.tab !== 'settings' && (d.settings.email || d.settings.webhook || quiet(d)) ?
-    button('mute',quiet(d) ? '恢复通知' : '暂停通知 1 小时','','clock') : '') + B('nav:monitor','查看监控','','pulse');
+    button(quiet(d) ? 'mute:0' : 'mute:60',quiet(d) ? '恢复通知' : '暂停通知 1 小时','','clock') : '') + B('nav:monitor','查看监控','','pulse');
   const top = head('告警与通知','服务持续异常时提醒你，恢复后再通知一次。',actions);
   const problem = v.error ? note(esc(v.error) + ' ' + button('refresh','重新加载','link'),'warn') : '';
   if (!d) return top + (problem || loader('正在读取告警…'));
@@ -232,6 +263,7 @@ export function alertValue(key, value) {
 function tab(v, key) {
   v.seq++;
   v.tab = key;
+  v.tests = {};
   v.draft = key === 'settings' ? clone(v.data.settings) : null;
   v.dirty = false;
   render();
@@ -245,8 +277,12 @@ async function submit(v, body, message, destination) {
   try {
     const data = await api(endpoint,body);
     if (!current(v)) return;
-    acceptData(v, data);
     close();
+    if (body.action === 'test' && v.dirty) {
+      showTest(v, data.deliveries[0]);
+      return;
+    }
+    acceptData(v, data);
     if (destination) tab(v,destination);
     else render();
     toast(message);
@@ -277,12 +313,17 @@ export async function alertAction(action, id) {
     if (['cpu','memory','disk'].some(k => !Number.isInteger(settings[k]) || settings[k] < 0 || settings[k] > 100))
       throw new Error('资源使用率请填 0 到 100 的整数，填 0 表示不提醒。');
     const save = () => submit(v,{action,rev,settings},'告警设置已保存','active');
-    if (d.active.length && (!settings.enabled || d.active.some(x => settings.excluded.includes(x.key))))
+    const ends = d.active.some(x => {
+      const key = x.key.split(':')[0];
+      return !settings.enabled || settings.excluded.includes(x.key) ||
+        (['cpu','memory','disk'].includes(key) && settings[key] !== d.settings[key]);
+    });
+    if (ends)
       return confirmBox('结束受影响的告警？','停用后，相关告警会移入历史，不发送恢复通知。','保存设置',save);
     return save();
   }
   if (action === 'mute') {
-    const minutes = quiet(d) ? 0 : 60;
+    const minutes = Number(id);
     return submit(v,{action,rev,minutes},minutes ? '已暂停自动通知，站内继续记录' : '已恢复自动通知');
   }
   if (action === 'test' || action === 'retry') {

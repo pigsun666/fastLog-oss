@@ -17,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastlog import monitor
 from fastlog.app import create_app
-from scripts.demo_alerts import build
+from scripts.demo_alerts import Inbox, build
 
 
 @contextmanager
@@ -130,22 +130,50 @@ def exercise(page, origin, token):
     responsive(page, "deliveries")
     click("alert:tab:settings")
     responsive(page, "settings")
-    page.locator('[data-key="alert.failures"]').select_option("3")
+    failures = page.locator('[data-key="alert.failures"]')
+    failures.select_option("3")
+    with patch.object(Inbox, "send", side_effect=ValueError("模拟通知暂不可用")):
+        click("alert:test:email")
+        click("accept")
+        expect(page.locator("#alert-test-email")).to_contain_text(
+            "模拟通知暂不可用", timeout=15000
+        )
+    expect(failures).to_have_value("3")
+    click("alert:test:webhook")
+    click("accept")
+    expect(page.locator("#alert-test-webhook")).to_contain_text(
+        "模拟收件箱已接收", timeout=15000
+    )
+    expect(failures).to_have_value("3")
+    assert page.request.get(origin + "/api/alerts").json()["settings"]["failures"] == 2
+    responsive(page, "draft test result")
     click("alert:save")
     expect(main).to_contain_text("连续 3 次异常")
-    click("alert:mute")
+    click("alert:tab:deliveries")
+    failed = main.locator(".alert-delivery").filter(has_text="模拟通知暂不可用")
+    failed.get_by_role("button", name="重试").click()
+    expect(page.locator("dialog[open]")).to_contain_text("重试发送")
+    click("accept")
+    expect(sent.filter(has_text="共尝试 2 次")).to_have_count(1, timeout=15000)
+    click("alert:mute:60")
     expect(main).to_contain_text("自动通知已暂停")
-    click("alert:mute")
+    # A browser clock jump must never turn a resume click into another mute.
+    page.evaluate("window.savedNow = Date.now; Date.now = () => 4102444800000")
+    click("alert:mute:0")
+    page.evaluate("Date.now = window.savedNow; delete window.savedNow")
+    assert not page.request.get(origin + "/api/alerts").json()["muted"]
     expect(main).not_to_contain_text("自动通知已暂停")
     click("alert:tab:settings")
     click("alert:test:email")
     expect(page.locator("dialog[open]")).to_contain_text("模拟收件箱")
     click("accept")
-    expect(sent.filter(has_text="邮件 · 测试通知")).to_have_count(1, timeout=20000)
+    expect(sent.filter(has_text="邮件 · 测试通知")).to_have_count(2, timeout=20000)
     click("alert:tab:active")
     expect(incident).to_have_count(0)
     assert deployment_state() == before
-    print("PASS reload, monitoring, recovery, settings, mute and simulated emails")
+    print(
+        "PASS reload, recovery, unsaved drafts, failed test notification, retry, mute and resume"
+    )
     print("PASS responsive layout and unchanged deployment state")
 
 
