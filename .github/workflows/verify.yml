@@ -24,6 +24,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Check the runner Python used for adoption tests
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          # The hosted tool cache can make Python writable by every user.
+          # Keep the same interpreter trust check as on an actual target.
+          python -I - <<'PY'
+          import pathlib, stat, subprocess, sys
+          exe = pathlib.Path(sys._base_executable).resolve(strict=True)
+          mode = exe.stat().st_mode
+          print("Runner Python mode:", oct(stat.S_IMODE(mode)), flush=True)
+          if mode & stat.S_IWOTH:
+              if not exe.is_relative_to(pathlib.Path(sys.base_prefix).resolve()):
+                  raise SystemExit("Unexpected runner Python location")
+              subprocess.run(["sudo", "-n", "chmod", "o-w", str(exe)], check=True)
+          PY
       - run: python -m pip install --prefer-binary -r requirements-dev.txt
       - run: python -m ruff check .
       - run: python -m pytest -q --tb=short

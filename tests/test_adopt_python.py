@@ -205,6 +205,9 @@ def test_bad_interpreter_and_linked_source_refused(static, tmp_path):
     fake.chmod(stat.S_IRWXU)
     with pytest.raises(ValueError, match="包装器"):
         adapter.inspect({**static, "python": str(fake)}, local())
+    fake.chmod(stat.S_IRWXU | stat.S_IWOTH)
+    with pytest.raises(ValueError, match="受信任程序"):
+        adapter.inspect({**static, "python": str(fake)}, local())
     (Path(static["directory"]) / "symlink.py").symlink_to(fake)
     with pytest.raises(ValueError, match="链接"):
         adapter.inspect(static, local())

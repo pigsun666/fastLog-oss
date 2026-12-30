@@ -391,7 +391,12 @@ def test_slow_scan_cannot_block_state_or_commit_after_access_change(
         try:
             assert scanning.wait(4)
             assert pool.submit(state, c).result(timeout=2)["rev"] == rev
-            post(c, "onboarding", rev=rev, sourceRoot="/tmp/another-source")
+            post(
+                c,
+                "onboarding",
+                rev=rev,
+                sourceRoot=(home.parent / "another-source").as_posix(),
+            )
         finally:
             release.set()
         assert pending.result(timeout=3).status_code == 409
