@@ -16,7 +16,12 @@ PORT = (SHARED / "port").read_text().strip()
 
 
 def command(directory):
-    return [str(directory / ".venv/bin/python"), "-I", "-B", "server.py", PORT]
+    # A framework launcher can replace argv[0] with the shared Python.app.
+    # Keep the release-specific absolute entry point in the process identity.
+    entry = (
+        str(directory / "app/server.py") if sys.platform == "darwin" else "server.py"
+    )
+    return [str(directory / ".venv/bin/python"), "-I", "-B", entry, PORT]
 
 
 def current():
@@ -62,7 +67,14 @@ def process():
         ).stdout.strip()
         if not actual or actual.startswith("Z"):
             return None
-        match = actual.split(maxsplit=1)[-1] == " ".join(expected)
+        cmdline = actual.split(maxsplit=1)[-1]
+        match = cmdline == " ".join(expected)
+        if not match and sys.platform == "darwin":
+            framework = (
+                Path(sys.base_prefix) / "Resources/Python.app/Contents/MacOS/Python"
+            )
+            if framework.is_file():
+                match = cmdline == " ".join([str(framework.resolve()), *expected[1:]])
     if not match:
         raise RuntimeError("Refusing to use an unrelated PID")
     return pid, release

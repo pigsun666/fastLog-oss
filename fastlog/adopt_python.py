@@ -7,6 +7,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 import zipfile
 
@@ -397,6 +398,34 @@ def _archive(s, fs, app, report, ctx):
     return archive, env
 
 
+# On macOS the chosen Python may be a launcher. Ask that same approved
+# interpreter to identify its own framework image, never the target project.
+_MAC_FRAMEWORK_IMAGE = """
+import os, pathlib, subprocess, sys
+image = pathlib.Path(sys.base_prefix) / "Resources/Python.app/Contents/MacOS/Python"
+if not image.is_file():
+    sys.exit(1)
+running = subprocess.check_output(
+    ["/bin/ps", "-ww", "-p", str(os.getpid()), "-o", "comm="], text=True
+).strip()
+if not os.path.isabs(running) or not image.samefile(running):
+    sys.exit(1)
+print(image.resolve())
+"""
+
+
+def _same_interpreter(app, fs, executable):
+    selected = app["delivery"]["python"]
+    with open(executable, "rb") as left, open(selected, "rb") as right:
+        if digest(left) == digest(right):
+            return True
+    if sys.platform != "darwin" or fs.remote:
+        return False
+    code, path = pydeps.host_python(app, fs, _MAC_FRAMEWORK_IMAGE)
+    image = path.strip()
+    return not code and os.path.isabs(image) and os.path.samefile(image, executable)
+
+
 def _process(s, app, fs, pid, folder):
     if pid <= 1:
         raise ValueError("旧服务未运行")
@@ -431,9 +460,8 @@ def _process(s, app, fs, pid, folder):
             )
         ):
             raise ValueError("进程、工作目录或监听端口归属不符")
-        with open(p.exe(), "rb") as left, open(s["python"], "rb") as right:
-            if digest(left) != digest(right):
-                raise ValueError("运行解释器与选定 Python 不一致")
+        if not _same_interpreter(app, fs, p.exe()) or not p.is_running():
+            raise ValueError("运行解释器与选定 Python 不一致")
         return p.create_time()
     except (psutil.Error, OSError):
         raise ValueError("无法读取指定主进程的监听身份") from None

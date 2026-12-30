@@ -22,6 +22,30 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def test_framework_process_requires_the_selected_runtime(tmp_path, monkeypatch):
+    launcher, image, other = (
+        tmp_path / name for name in ("python3", "Python", "other")
+    )
+    launcher.write_bytes(b"launcher")
+    image.write_bytes(b"framework")
+    other.write_bytes(b"different")
+    app = dict(delivery=dict(python=str(launcher)))
+    monkeypatch.setattr(adapter.sys, "platform", "darwin")
+
+    def identify(target, fs, script):
+        assert target == app and not fs.remote
+        assert script == adapter._MAC_FRAMEWORK_IMAGE
+        return 0, str(image) + "\n"
+
+    with Endpoint(app, local()) as fs:
+        monkeypatch.setattr(adapter.pydeps, "host_python", identify)
+        assert adapter._same_interpreter(app, fs, image)
+        assert not adapter._same_interpreter(app, fs, other)
+        monkeypatch.setattr(adapter.pydeps, "host_python", lambda *a: (1, str(image)))
+        assert not adapter._same_interpreter(app, fs, image)
+        assert adapter._same_interpreter(app, fs, launcher)
+
+
 def test_directory_discovery_does_not_import_sources(tmp_path):
     folder = tmp_path.resolve()
     (folder / "app.py").write_text("raise RuntimeError('must not be imported')")
